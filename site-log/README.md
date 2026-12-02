@@ -10,3 +10,8 @@
 2. 계기판·현장 수치 기록
 3. 퇴근 때 카톡 보고 양식(인원/장비/작업내용/특이사항)으로 정리
 4. 보고에 빠진 항목과 내일 챙길 것 안내
+
+## 산출물 (Claude Docs)
+- 공사일지 2026-12-02: https://claude.ai/artifact/6knyF1bw9Vnv7t5cpfyF3p
+- AI 현장관리 2일 시범운영 결과 보고: https://claude.ai/artifact/KmGxg5pNrLh2r5YczN3ecz
+- AI 현장관리 기초자료 (현장정보·인원·장비·기준값·용어집·양식·비상연락): https://claude.ai/artifact/AwUpTR2sa9DEnAP7LJx4oc
