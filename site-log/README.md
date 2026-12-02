@@ -14,4 +14,4 @@
 ## 산출물 (Claude Docs)
 - 공사일지 2026-12-02: https://claude.ai/artifact/6knyF1bw9Vnv7t5cpfyF3p
 - AI 현장관리 2일 시범운영 결과 보고: https://claude.ai/artifact/KmGxg5pNrLh2r5YczN3ecz
-- AI 현장관리 기초자료 (현장정보·인원·장비·기준값·용어집·양식·비상연락): https://claude.ai/artifact/AwUpTR2sa9DEnAP7LJx4oc
+- AI 현장관리 기초자료 (임시 초안, 시범운영 데이터 기준 — 회사 세미쉴드 시공지침·WBS 기준으로 재작성 예정, 보고서 미반영): https://claude.ai/artifact/AwUpTR2sa9DEnAP7LJx4oc
