@@ -84,8 +84,9 @@ async function main(){
   try { got = await SiteData.loadSheets(CONFIG); }
   catch(e){ $('#msg').textContent = '데이터를 불러오지 못했습니다. (' + e.message + ')'; return; }
   const sites = SiteData.toObjects(got.sites);
-  const site = sites.rows.find(r => key(r[CONFIG.NAME_COL]) === key(qName))
-            || (qNo && sites.rows.find(r => (r[CONFIG.NO_COL]||'').trim() === qNo));
+  // 시트에 '번호' 열이 있으면 번호로, 없으면 현장명으로 찾기
+  const site = (qNo && sites.headers.includes(CONFIG.NO_COL) && sites.rows.find(r => (r[CONFIG.NO_COL]||'').trim() === qNo))
+            || sites.rows.find(r => key(r[CONFIG.NAME_COL]) === key(qName));
   if(!site){ $('#msg').textContent = '현장을 찾지 못했습니다.'; return; }
   const name = site[CONFIG.NAME_COL], no = (site[CONFIG.NO_COL]||'').trim() || qNo;
   document.title = name + ' · 현장 상세';
