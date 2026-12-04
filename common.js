@@ -67,7 +67,7 @@ function openIssues(logs){ return issuesOf(logs).filter(r => !/해결|완료|종
 
 // 데이터 불러오기: Cloudflare(/api/data) 우선, 없으면 예전 방식(공개 CSV)
 async function loadSheets(cfg){
-  try {
+  if(cfg.DATA_API !== false) try {
     const r = await fetch(cfg.DATA_API || 'api/data', { cache: 'no-store' });
     if(r.ok && (r.headers.get('content-type')||'').includes('json')){
       const j = await r.json(); if(j.error) throw new Error(j.error);
