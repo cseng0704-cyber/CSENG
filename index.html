@@ -12,9 +12,16 @@
   =========================================================================================
 -->
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=5b647659c53f70ca5bf457a4fd977d87&libraries=services&autoload=false"></script>
+<script src="common.js"></script>
 <script>
 const CONFIG = {
   TITLE: '(유)씨에스이엔지 현장 지도',
+  // Cloudflare로 옮긴 뒤에는 데이터가 /api/data(로그인 뒤 중계)로 들어옵니다. 아래 공개 CSV 주소는 옮기기 전 임시용
+  DATA_API: 'api/data',
+  LOGS_CSV_URL: '',
+  // 지도 상세창(요약)에 보여줄 열. 나머지는 [상세보기] 페이지에서 모두 표시
+  SUMMARY_COLS: ['발주처', '대표주소'],
+  TOTAL_LEN_COL: '총연장(m)',
   SHEET_CSV_URL: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSH1I_gDlHsccOsM_gzXwGx4zrbxvrwN9PYDuO2dwfzu8UDPoxa5t4F9KitJ1-gclpR_MXpEZ4nQjv2/pub?output=csv',
   // 시트 열 이름 (시트 1행 제목과 같아야 함)
   COL: { name: '현장명', status: '구분', address: '대표주소', lat: '위도', lng: '경도', no: '번호' },
@@ -103,6 +110,16 @@ aside{border-right:1px solid var(--line);background:var(--panel);display:flex;fl
 #detail dl{margin:0;padding:8px 14px 14px;display:grid;grid-template-columns:112px 1fr;gap:6px 10px;font-size:13px}
 #detail dt{color:var(--sub)}
 #detail dd{margin:0;white-space:pre-wrap;word-break:break-word}
+#detail .links a.primary{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:600}
+.pgbar{display:inline-block;width:70px;height:6px;border-radius:3px;background:var(--line);overflow:hidden;vertical-align:middle}
+.pgbar span{display:block;height:100%;border-radius:3px}
+.pgbar.big{width:auto;flex:1;height:8px;border-radius:4px}
+.meta.pg{display:flex;align-items:center;gap:6px}.meta.pg b{font-weight:600;color:var(--ink);font-size:11px}
+.sum{margin:0 14px 12px;display:flex;flex-direction:column;gap:6px;font-size:12.5px}
+.sum-pg{display:flex;align-items:center;gap:8px}.sum-pg b{font-size:15px;min-width:42px;text-align:right}
+.sum-none{color:var(--sub);font-size:12px}
+.sum-row{display:grid;grid-template-columns:64px 1fr;gap:8px}.sum-row .k{color:var(--sub)}
+.sum-row.issue .k{color:#E5484D;font-weight:600}
 #detail .links{padding:0 14px 14px;display:flex;gap:8px}
 #detail .links a{font-size:13px;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 10px;text-decoration:none;background:var(--chip)}
 .wx{margin:0 14px 14px;padding:10px 10px 8px;border:1px solid var(--line);border-radius:10px;background:var(--chip);font-variant-numeric:tabular-nums}
@@ -171,6 +188,8 @@ const OTHER = { key: '기타', color: '#8B8D98' };
 let map, geocoder, places, rows = [], headers = [], overlays = [], hqOverlay = null;
 let active = new Set(CONFIG.STATUS.map(s => s.key).concat(OTHER.key));
 let selected = -1;
+let logIdx = null;
+function siteLogs(o){ return SiteData.logsFor(logIdx, o[C.no] || '', o[C.name]); }
 const closed = new Set();
 
 document.title = CONFIG.TITLE;
@@ -251,15 +270,12 @@ function statusOf(v){ v = (v||'').trim(); return CONFIG.STATUS.find(s => s.key =
 
 // ---------- 데이터 불러오기 ----------
 async function load(){
-  if(!/^https?:/.test(CONFIG.SHEET_CSV_URL)){ msg('설정 필요: CONFIG.SHEET_CSV_URL 에 구글 시트 CSV 주소를 넣어주세요.'); return; }
   msg('시트 불러오는 중…');
   let text;
   try {
-    const u = CONFIG.SHEET_CSV_URL + (CONFIG.SHEET_CSV_URL.includes('?') ? '&' : '?') + '_=' + Date.now();
-    const r = await fetch(u, { cache: 'no-store' });
-    if(!r.ok) throw new Error(r.status);
-    text = await r.text();
-  } catch(e){ msg('시트를 불러오지 못했습니다. 웹에 게시(CSV) 주소인지 확인해주세요. (' + e.message + ')'); return; }
+    const got = await SiteData.loadSheets(CONFIG);
+    text = got.sites; logIdx = got.logs ? SiteData.indexLogs(got.logs) : null;
+  } catch(e){ msg('시트를 불러오지 못했습니다. (' + e.message + ')'); return; }
   const data = parseCSV(text);
   headers = data[0].map(h => h.trim());
   const idx = k => headers.indexOf(k);
@@ -339,6 +355,8 @@ function draw(fit){
     it.querySelector('.num').textContent = o._no;
     it.querySelector('.nm').textContent = o[C.name];
     it.querySelector('.meta').textContent = meta;
+    const pg = logIdx && SiteData.progressOf(siteLogs(o), o[CONFIG.TOTAL_LEN_COL]);
+    if(pg){ const b = document.createElement('div'); b.className = 'meta pg'; b.innerHTML = '<span class="pgbar"><span style="width:'+pg.pct.toFixed(1)+'%;background:'+s.color+'"></span></span><b>'+Math.round(pg.pct)+'%</b>'; it.appendChild(b); }
     if(!o._pos){ const w = document.createElement('div'); w.className='meta warn'; w.textContent='⚠ 위치를 찾지 못함 – 주소나 위도/경도 확인'; it.appendChild(w); }
     it.onclick = () => select(i, true);
     if(!closed.has(o._region)) list.appendChild(it);
@@ -470,17 +488,24 @@ function select(i, pan){
   if(o._pos){ const p = new kakao.maps.LatLng(o._pos.lat, o._pos.lng); if(pan){ if(map.getLevel() > 9) map.setLevel(9); map.panTo(p); } }
   const d = $('#detail');
   let html = '<button class="x" type="button" aria-label="닫기">×</button><div class="hd"><span class="badge" style="background:'+s.color+'">'+esc(o[C.status]||'미지정')+'</span><h2>'+esc(o._no)+'. '+esc(o[C.name])+'</h2></div><dl>';
-  headers.forEach(h => {
-    if(h === C.name || h === C.status || h === C.no || CONFIG.HIDE_COLS.includes(h) || !o[h]) return;
-    html += '<dt>'+esc(h)+'</dt><dd>'+esc(o[h])+'</dd>';
-  });
+  CONFIG.SUMMARY_COLS.forEach(h => { if(o[h]) html += '<dt>'+esc(h)+'</dt><dd>'+esc(o[h])+'</dd>'; });
   html += '</dl>';
+  if(logIdx){
+    const lg = siteLogs(o), pg = SiteData.progressOf(lg, o[CONFIG.TOTAL_LEN_COL]), oi = SiteData.openIssues(lg);
+    html += '<div class="sum">';
+    html += pg ? '<div class="sum-pg"><span class="pgbar big"><span style="width:'+pg.pct.toFixed(1)+'%;background:'+s.color+'"></span></span><b>'+pg.pct.toFixed(pg.pct < 10 ? 1 : 0)+'%</b></div>'
+               : '<div class="sum-none">공정률 자료 없음</div>';
+    if(lg.length) html += '<div class="sum-row"><span class="k">최근 일보</span><span>'+esc(lg[0]._date.slice(5).replace('-','/'))+' · '+esc((lg[0][SiteData.LOG.work]||lg[0][SiteData.LOG.place]||'').slice(0,40))+'</span></div>';
+    if(oi.length) html += '<div class="sum-row issue"><span class="k">이슈 '+oi.length+'</span><span>'+esc(oi[0][SiteData.LOG.issue].slice(0,50))+'</span></div>';
+    html += '</div>';
+  }
   if(o._pos){
     const nm = encodeURIComponent(o[C.name]);
-    html += '<div class="links"><a target="_blank" rel="noopener" href="https://map.kakao.com/link/map/'+nm+','+o._pos.lat+','+o._pos.lng+'">카카오맵에서 보기</a>'
+    html += '<div class="links"><a class="primary" href="site.html?no='+encodeURIComponent(o._no)+'&name='+encodeURIComponent(o[C.name])+'">상세보기 ›</a><a target="_blank" rel="noopener" href="https://map.kakao.com/link/map/'+nm+','+o._pos.lat+','+o._pos.lng+'">카카오맵에서 보기</a>'
          +  '<a target="_blank" rel="noopener" href="https://map.kakao.com/link/to/'+nm+','+o._pos.lat+','+o._pos.lng+'">길찾기</a></div>';
     if(o._pos.approx) html = html.replace('</dl>', '<dt>위치</dt><dd>주소 일부만으로 찾은 대략 위치</dd></dl>');
   }
+  if(!o._pos) html += '<div class="links"><a class="primary" href="site.html?no='+encodeURIComponent(o._no)+'&name='+encodeURIComponent(o[C.name])+'">상세보기 ›</a></div>';
   html += '<div class="wx" id="wx"><div class="wx-load"></div></div>';
   d.innerHTML = html; d.style.display = 'block';
   showWx(o, ++wxToken);

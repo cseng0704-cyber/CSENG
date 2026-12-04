@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>현장 상세</title>
+<script src="common.js"></script>
+<script>
+// index.html 의 데이터 설정과 같게 유지하세요 (Cloudflare로 옮긴 뒤에는 SHEET_CSV_URL / LOGS_CSV_URL 을 비워둡니다)
+const CONFIG = {
+  DATA_API: 'api/data',
+  SHEET_CSV_URL: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSH1I_gDlHsccOsM_gzXwGx4zrbxvrwN9PYDuO2dwfzu8UDPoxa5t4F9KitJ1-gclpR_MXpEZ4nQjv2/pub?output=csv',
+  LOGS_CSV_URL: '',
+  NAME_COL: '현장명', STATUS_COL: '구분', NO_COL: '번호', TOTAL_LEN_COL: '총연장(m)',
+  HIDE_COLS: ['위도', '경도', '주소정확도'],
+  STATUS_COLOR: { '시공중':'#E5484D', '계약':'#F76B15', '협의중':'#D9A400', '설계중':'#0090FF', '준공':'#8B8D98' },
+};
+</script>
+<style>
+:root{ --bg:#f6f7f9; --panel:#fff; --ink:#1c2024; --sub:#60646c; --line:#e3e5e8; --chip:#f2f3f5; --red:#E5484D; --blue:#0090FF; }
+@media (prefers-color-scheme: dark){ :root{ --bg:#111214; --panel:#18191b; --ink:#edeef0; --sub:#a0a4ab; --line:#2b2d31; --chip:#232529; } }
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header a{color:var(--ink);text-decoration:none;font-size:14px;border:1px solid var(--line);border-radius:8px;padding:5px 10px;background:var(--chip)}
+header .t{font-size:13px;color:var(--sub);margin-left:auto}
+main{max-width:980px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card h3{margin:0 0 12px;font-size:14px;color:var(--sub);font-weight:600}
+.badge{display:inline-block;color:#fff;font-size:12px;font-weight:700;border-radius:6px;padding:2px 8px}
+h1{font-size:20px;margin:8px 0 12px;line-height:1.35;letter-spacing:-.3px}
+.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 18px;margin:0;font-size:13px}
+.facts div{display:grid;grid-template-columns:96px 1fr;gap:8px}
+.facts dt{color:var(--sub)} .facts dd{margin:0;word-break:break-word}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi .l{font-size:12px;color:var(--sub)} .kpi .v{font-size:24px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.kpi .v small{font-size:13px;font-weight:600;color:var(--sub);margin-left:2px}
+.kpi .bar{height:6px;border-radius:3px;background:var(--line);margin-top:8px;overflow:hidden}.kpi .bar span{display:block;height:100%}
+.kpi.alert .v{color:var(--red)}
+#chart svg{width:100%;height:auto;display:block}
+#chart .axis{stroke:var(--line)} #chart text{fill:var(--sub);font-size:11px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--sub);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.issues{display:flex;flex-direction:column;gap:8px}
+.iss{display:grid;grid-template-columns:78px 1fr auto;gap:10px;align-items:start;font-size:13px;padding:8px 0;border-bottom:1px solid var(--line)}
+.iss:last-child{border-bottom:0}
+.iss .d{color:var(--sub);font-variant-numeric:tabular-nums}
+.st{font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.st.open{background:rgba(229,72,77,.12);color:var(--red)} .st.done{background:var(--chip);color:var(--sub)}
+.day{border-top:1px solid var(--line);padding:12px 0}
+.day:first-of-type{border-top:0;padding-top:0}
+.day>.dh{font-size:13px;font-weight:700;margin-bottom:8px}
+.ent{display:grid;grid-template-columns:150px 1fr;gap:4px 14px;padding:6px 0;font-size:13px}
+.ent .pl{font-weight:600}.ent .pl small{display:block;font-weight:400;color:var(--sub);font-size:11.5px;margin-top:2px}
+.ent .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.chip{font-size:11.5px;background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:1px 8px;color:var(--sub)}
+.chip.m{color:var(--blue);font-weight:600}
+.ent .is{margin-top:4px;color:var(--red);font-size:12.5px}
+.empty{color:var(--sub);font-size:13px}
+#msg{color:var(--sub);font-size:14px;text-align:center;padding:40px 0}
+@media (max-width:720px){
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .ent{grid-template-columns:1fr}
+  .iss{grid-template-columns:62px 1fr}
+  .iss .st{grid-column:2;justify-self:start}
+  h1{font-size:18px}
+}
+</style>
+</head>
+<body>
+<header><a href="./">← 지도</a><span class="t" id="upd"></span></header>
+<main id="main"><div id="msg">불러오는 중…</div></main>
+<script>
+(function(){
+const L = SiteData.LOG, $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const q = new URLSearchParams(location.search), qNo = q.get('no') || '', qName = q.get('name') || '';
+const key = s => String(s||'').replace(/\s+/g,'');
+const PALETTE = ['#0090FF','#E5484D','#30A46C','#F76B15','#8E4EC6','#D9A400'];
+
+async function main(){
+  let got;
+  try { got = await SiteData.loadSheets(CONFIG); }
+  catch(e){ $('#msg').textContent = '데이터를 불러오지 못했습니다. (' + e.message + ')'; return; }
+  const sites = SiteData.toObjects(got.sites);
+  const site = sites.rows.find(r => key(r[CONFIG.NAME_COL]) === key(qName))
+            || (qNo && sites.rows.find(r => (r[CONFIG.NO_COL]||'').trim() === qNo));
+  if(!site){ $('#msg').textContent = '현장을 찾지 못했습니다.'; return; }
+  const name = site[CONFIG.NAME_COL], no = (site[CONFIG.NO_COL]||'').trim() || qNo;
+  document.title = name + ' · 현장 상세';
+  const logs = SiteData.logsFor(got.logs ? SiteData.indexLogs(got.logs) : null, site[CONFIG.NO_COL] || '', name);
+  const color = CONFIG.STATUS_COLOR[(site[CONFIG.STATUS_COL]||'').trim()] || '#8B8D98';
+  const pg = SiteData.progressOf(logs, site[CONFIG.TOTAL_LEN_COL]);
+  const issues = SiteData.issuesOf(logs), open = SiteData.openIssues(logs);
+  $('#upd').textContent = '조회 ' + new Date().toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' });
+
+  let h = '';
+  // 1. 현장 정보
+  h += '<section class="card"><span class="badge" style="background:'+color+'">'+esc(site[CONFIG.STATUS_COL]||'미지정')+'</span>'
+     + '<h1>'+(no ? esc(no)+'. ' : '')+esc(name)+'</h1><dl class="facts">';
+  sites.headers.forEach(c => {
+    if(c === CONFIG.NAME_COL || c === CONFIG.STATUS_COL || c === CONFIG.NO_COL || CONFIG.HIDE_COLS.includes(c) || !site[c]) return;
+    h += '<div><dt>'+esc(c)+'</dt><dd>'+esc(site[c])+'</dd></div>';
+  });
+  h += '</dl></section>';
+
+  // 2. 핵심 지표
+  const tot = SiteData.num(site[CONFIG.TOTAL_LEN_COL]);
+  h += '<section class="kpis">'
+     + '<div class="kpi"><div class="l">공정률</div><div class="v">'+(pg ? pg.pct.toFixed(1)+'<small>%</small>' : '–')+'</div>'
+     + '<div class="bar"><span style="width:'+(pg ? pg.pct : 0)+'%;background:'+color+'"></span></div></div>'
+     + '<div class="kpi"><div class="l">누계 굴진 / 총연장</div><div class="v">'+(pg && pg.done != null ? fmt(pg.done) : '–')+'<small>/ '+(tot != null ? fmt(tot)+' m' : '–')+'</small></div></div>'
+     + '<div class="kpi"><div class="l">최근 일보</div><div class="v">'+(logs.length ? esc(logs[0]._date.slice(5).replace('-','/')) : '–')+'<small>'+(logs.length ? dday(logs[0]._date) : '')+'</small></div></div>'
+     + '<div class="kpi'+(open.length ? ' alert' : '')+'"><div class="l">진행중 이슈</div><div class="v">'+open.length+'<small>건</small></div></div>'
+     + '</section>';
+
+  // 3. 굴진 추이
+  h += '<section class="card"><h3>누계 굴진 추이</h3><div id="chart"></div></section>';
+
+  // 4. 이슈
+  h += '<section class="card"><h3>이슈·특이사항</h3>';
+  if(!issues.length) h += '<div class="empty">기록된 이슈가 없습니다.</div>';
+  else {
+    h += '<div class="issues">';
+    issues.forEach(r => {
+      const done = /해결|완료|종결/.test(r[L.state]||'');
+      h += '<div class="iss"><span class="d">'+esc(r._date.slice(2).replace(/-/g,'.'))+'</span><span>'+esc(r[L.place] ? '['+r[L.place]+'] ' : '')+esc(r[L.issue])+'</span>'
+         + '<span class="st '+(done ? 'done' : 'open')+'">'+esc(r[L.state] || '진행중')+'</span></div>';
+    });
+    h += '</div>';
+  }
+  h += '</section>';
+
+  // 5. 일보
+  h += '<section class="card"><h3>공사 일보 ('+logs.length+'건)</h3>';
+  if(!logs.length) h += '<div class="empty">아직 등록된 일보가 없습니다. 시트의 \'일보\' 탭에 현장번호 또는 현장명으로 입력하면 여기에 표시됩니다.</div>';
+  const byDay = {};
+  logs.forEach(r => (byDay[r._date] = byDay[r._date] || []).push(r));
+  Object.keys(byDay).sort().reverse().forEach(d => {
+    const dt = new Date(d + 'T00:00:00'), wd = '일월화수목금토'[dt.getDay()];
+    h += '<div class="day"><div class="dh">'+esc(d.replace(/-/g,'.'))+' ('+wd+')</div>';
+    byDay[d].forEach(r => {
+      const chips = [];
+      if(r[L.people]) chips.push('<span class="chip">인원 '+esc(r[L.people])+'</span>');
+      if(r[L.equip]) chips.push('<span class="chip">'+esc(r[L.equip])+'</span>');
+      if(r[L.day]) chips.push('<span class="chip m">+'+esc(r[L.day])+'m</span>');
+      if(r[L.total]) chips.push('<span class="chip m">누계 '+esc(r[L.total])+'m</span>');
+      if(r[L.writer]) chips.push('<span class="chip">'+esc(r[L.writer])+'</span>');
+      h += '<div class="ent"><div class="pl">'+esc(r[L.place] || '-')+(r[L.kind] ? '<small>'+esc(r[L.kind])+'</small>' : '')+'</div>'
+         + '<div><div>'+esc(r[L.work] || '')+'</div>'+(chips.length ? '<div class="chips">'+chips.join('')+'</div>' : '')
+         + (SiteData.isIssue(r[L.issue]) ? '<div class="is">⚠ '+esc(r[L.issue])+'</div>' : '')+'</div></div>';
+    });
+    h += '</div>';
+  });
+  h += '</section>';
+  $('#main').innerHTML = h;
+  drawChart(logs);
+}
+function fmt(v){ return (Math.round(v*10)/10).toLocaleString('ko-KR'); }
+function dday(d){
+  const n = Math.round((new Date(new Date().toDateString()) - new Date(d + 'T00:00:00')) / 864e5);
+  return n <= 0 ? ' 오늘' : ' '+n+'일 전';
+}
+function drawChart(logs){
+  const box = $('#chart');
+  const series = {};
+  logs.forEach(r => { const v = SiteData.num(r[L.total]); if(v == null) return; (series[r[L.place]||'-'] = series[r[L.place]||'-'] || []).push({ d: r._date, v }); });
+  const names = Object.keys(series);
+  const pts = names.flatMap(n => series[n]);
+  if(pts.length < 2){ box.innerHTML = '<div class="empty">굴진 기록이 2일 이상 쌓이면 그래프가 표시됩니다.</div>'; return; }
+  names.forEach(n => series[n].sort((a,b) => a.d.localeCompare(b.d)));
+  const W = Math.max(320, Math.min(900, box.clientWidth || 900)), H = W < 600 ? 220 : 260, P = { l: 44, r: 16, t: 12, b: 28 };
+  const ts = pts.map(p => +new Date(p.d)), t0 = Math.min(...ts), t1 = Math.max(...ts) || t0 + 1;
+  const vmax = Math.max(...pts.map(p => p.v)) * 1.1 || 1;
+  const x = t => P.l + (W - P.l - P.r) * ((t - t0) / ((t1 - t0) || 1));
+  const y = v => H - P.b - (H - P.t - P.b) * (v / vmax);
+  let s = '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="누계 굴진 추이">';
+  for(let i = 0; i <= 4; i++){ const v = vmax / 4 * i, yy = y(v);
+    s += '<line class="axis" x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+yy+'" y2="'+yy+'"/><text x="'+(P.l-6)+'" y="'+(yy+4)+'" text-anchor="end">'+Math.round(v)+'</text>'; }
+  const days = [...new Set(pts.map(p => p.d))].sort(), step = Math.ceil(days.length / (W < 600 ? 4 : 8));
+  days.forEach((d, i) => { if(i % step === 0 || i === days.length-1) s += '<text x="'+x(+new Date(d))+'" y="'+(H-8)+'" text-anchor="middle">'+d.slice(5).replace('-','/')+'</text>'; });
+  names.forEach((n, i) => {
+    const c = PALETTE[i % PALETTE.length], line = series[n].map(p => x(+new Date(p.d)).toFixed(1)+','+y(p.v).toFixed(1)).join(' ');
+    s += '<polyline fill="none" stroke="'+c+'" stroke-width="2.5" stroke-linejoin="round" points="'+line+'"/>';
+    series[n].forEach(p => { s += '<circle cx="'+x(+new Date(p.d))+'" cy="'+y(p.v)+'" r="3.5" fill="'+c+'"><title>'+esc(n)+' '+p.d+' · '+p.v+'m</title></circle>'; });
+  });
+  s += '</svg><div class="legend">'+names.map((n,i) => '<span><i style="background:'+PALETTE[i % PALETTE.length]+'"></i>'+esc(n)+'</span>').join('')+'</div>';
+  box.innerHTML = s;
+}
+main();
+})();
+</script>
+</body>
+</html>
