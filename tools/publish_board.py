@@ -7,12 +7,12 @@
 - <report-dir>\\_데이터\\*_rows.json, *_summaries.json 을 모두 합쳐 공고별 최신 정보 1건으로 정리
 - <report-dir>\\참가목록.json (참가한 공고 목록, 직접 고쳐도 됨)을 함께 넣음
 - 결과를 <report-dir>\\_데이터\\board_bids.json 으로 저장하고,
-  config 에 github_token 이 있으면 저장소의 data/bids.json 으로 올림 (GitHub Pages 가 자동 배포)
+  config 의 github_token, 없으면 이 PC의 gh CLI 로그인(gh auth token)으로 저장소의 data/bids.json 으로 올림 (GitHub Pages 가 자동 배포)
   config 키: github_token(필수, 저장소 Contents 쓰기 권한), github_repo(기본 cseng0704-cyber/CSENG),
             github_branch(기본 main), github_path(기본 data/bids.json)
 외부 패키지 없이 표준 라이브러리만 씁니다.
 """
-import argparse, base64, glob, json, os, re, sys, urllib.error, urllib.request
+import argparse, base64, glob, json, os, re, subprocess, sys, urllib.error, urllib.request
 from datetime import datetime
 
 KEEP = ['공고번호', '판정', '관련도', '발주기관', '공고명', '구분', '심의대상·공종', '대상공법·규모', '사업개요', '추정금액',
@@ -72,10 +72,19 @@ def build(report_dir):
     return {'updated': updated, 'bids': bl, 'upstream': ul, 'participation': part}
 
 
+def gh_token():
+    """config 에 토큰이 없으면 이 PC의 gh CLI 로그인을 씀 (gh auth token)."""
+    try:
+        r = subprocess.run(['gh', 'auth', 'token'], capture_output=True, text=True, timeout=20)
+        return r.stdout.strip() if r.returncode == 0 else ''
+    except Exception:
+        return ''
+
+
 def upload(body, cfg):
-    tok = cfg.get('github_token')
+    tok = cfg.get('github_token') or gh_token()
     if not tok:
-        print('github_token 이 설정에 없어 업로드를 건너뜀')
+        print('깃허브 토큰이 없어 업로드를 건너뜀 (config 의 github_token 또는 gh auth login 필요)')
         return False
     repo = cfg.get('github_repo', 'cseng0704-cyber/CSENG')
     branch = cfg.get('github_branch', 'main')
