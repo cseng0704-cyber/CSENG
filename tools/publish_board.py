@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""심의·입찰 보드 데이터 만들기 + Cloudflare KV 올리기
+"""심의·입찰 보드 데이터 만들기 + 깃허브(Pages)에 올리기
 
 매일 수집(run.py collect / summary)이 끝난 뒤 실행합니다.
   py -3.12 publish_board.py --report-dir "D:\\CSENG\\_새체계\\40_검색·영업\\특허공법입찰보고" --config config.json
@@ -7,10 +7,12 @@
 - <report-dir>\\_데이터\\*_rows.json, *_summaries.json 을 모두 합쳐 공고별 최신 정보 1건으로 정리
 - <report-dir>\\참가목록.json (참가한 공고 목록, 직접 고쳐도 됨)을 함께 넣음
 - 결과를 <report-dir>\\_데이터\\board_bids.json 으로 저장하고,
-  config 에 cf_account_id / cf_kv_namespace_id / cf_api_token 이 있으면 KV 의 'bids.json' 으로 올림
+  config 에 github_token 이 있으면 저장소의 data/bids.json 으로 올림 (GitHub Pages 가 자동 배포)
+  config 키: github_token(필수, 저장소 Contents 쓰기 권한), github_repo(기본 cseng0704-cyber/CSENG),
+            github_branch(기본 main), github_path(기본 data/bids.json)
 외부 패키지 없이 표준 라이브러리만 씁니다.
 """
-import argparse, glob, json, os, re, sys, urllib.request
+import argparse, base64, glob, json, os, re, sys, urllib.error, urllib.request
 from datetime import datetime
 
 KEEP = ['공고번호', '판정', '관련도', '발주기관', '공고명', '구분', '심의대상·공종', '대상공법·규모', '사업개요', '추정금액',
@@ -71,35 +73,54 @@ def build(report_dir):
 
 
 def upload(body, cfg):
-    acct, ns, tok = cfg.get('cf_account_id'), cfg.get('cf_kv_namespace_id'), cfg.get('cf_api_token')
-    if not (acct and ns and tok):
-        print('Cloudflare 설정(cf_account_id, cf_kv_namespace_id, cf_api_token)이 없어 업로드를 건너뜀')
+    tok = cfg.get('github_token')
+    if not tok:
+        print('github_token 이 설정에 없어 업로드를 건너뜀')
         return False
-    url = f'https://api.cloudflare.com/client/v4/accounts/{acct}/storage/kv/namespaces/{ns}/values/bids.json'
-    req = urllib.request.Request(url, data=body, method='PUT',
-                                 headers={'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json; charset=utf-8'})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        res = json.loads(r.read().decode('utf-8') or '{}')
-    if not res.get('success'):
-        raise RuntimeError('KV 업로드 실패: ' + json.dumps(res.get('errors'), ensure_ascii=False))
+    repo = cfg.get('github_repo', 'cseng0704-cyber/CSENG')
+    branch = cfg.get('github_branch', 'main')
+    path = cfg.get('github_path', 'data/bids.json')
+    url = f'https://api.github.com/repos/{repo}/contents/{path}'
+    hdr = {'Authorization': 'Bearer ' + tok, 'Accept': 'application/vnd.github+json', 'User-Agent': 'publish-board'}
+
+    def call(method, u, data=None):
+        req = urllib.request.Request(u, data=data, method=method, headers=hdr)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.status, json.loads(r.read().decode('utf-8') or '{}')
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read().decode('utf-8') or '{}')
+
+    st, cur = call('GET', url + '?ref=' + branch)
+    sha = cur.get('sha') if st == 200 else None
+    if sha and base64.b64decode(cur.get('content', '')) == body:
+        print('보드 데이터 변경 없음 (업로드 생략)')
+        return True
+    msg = {'message': '보드 데이터 갱신 ' + datetime.now().strftime('%Y-%m-%d %H:%M'),
+           'content': base64.b64encode(body).decode('ascii'), 'branch': branch}
+    if sha:
+        msg['sha'] = sha
+    st, res = call('PUT', url, json.dumps(msg).encode('utf-8'))
+    if st not in (200, 201):
+        raise RuntimeError(f'깃허브 업로드 실패 ({st}): ' + str(res.get('message')))
     return True
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--report-dir', required=True)
-    ap.add_argument('--config', help='cf_* 키가 들어 있는 설정 json (보통 스킬의 config.json)')
+    ap.add_argument('--config', help='github_token 이 들어 있는 설정 json (보통 스킬의 config.json)')
     ap.add_argument('--no-upload', action='store_true')
     a = ap.parse_args()
     data = build(a.report_dir)
-    body = json.dumps(data, ensure_ascii=False).encode('utf-8')
+    body = json.dumps(data, ensure_ascii=False, indent=0).encode('utf-8')
     out = os.path.join(a.report_dir, '_데이터', 'board_bids.json')
     with open(out, 'wb') as f:
         f.write(body)
     print(f"보드 데이터: 공고 {len(data['bids'])}건, 선행 {len(data['upstream'])}건, 참가 {len(data['participation'])}건 → {out}")
     if not a.no_upload and a.config:
         if upload(body, load(a.config)):
-            print('Cloudflare KV 업로드 완료 (bids.json)')
+            print('깃허브 업로드 완료 → 몇 분 뒤 보드에 반영')
 
 
 if __name__ == '__main__':
