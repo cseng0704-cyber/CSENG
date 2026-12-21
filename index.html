@@ -65,7 +65,8 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
 header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
 header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:-.2px}
 #updated{font-size:12px;color:var(--sub)}
-#refresh{margin-left:auto;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer}
+#bidlink{margin-left:auto;font-size:13px;color:var(--ink);text-decoration:none;border:1px solid var(--line);background:var(--chip);border-radius:8px;padding:6px 10px}
+#refresh{border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer}
 aside{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
 .filters{display:flex;flex-wrap:wrap;gap:6px;padding:12px 14px 8px}
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--chip);color:var(--ink);
@@ -163,6 +164,7 @@ aside{border-right:1px solid var(--line);background:var(--panel);display:flex;fl
   <header>
     <h1 id="title"></h1>
     <span id="updated"></span>
+    <a id="bidlink" href="bids.html">심의·입찰 보드</a>
     <button id="refresh" type="button">↻ 새로고침</button>
   </header>
   <aside id="side">
