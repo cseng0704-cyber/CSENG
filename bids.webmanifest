@@ -1,7 +1,7 @@
 {
  "id": "./bids.html",
- "name": "씨에스이엔지 심의·입찰 보드",
- "short_name": "심의·입찰",
+ "name": "CS현황판",
+ "short_name": "CS현황판",
  "lang": "ko",
  "start_url": "./bids.html",
  "scope": "./",

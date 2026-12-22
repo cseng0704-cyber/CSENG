@@ -7,7 +7,7 @@
 <link rel="manifest" href="bids.webmanifest">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<meta name="apple-mobile-web-app-title" content="심의·입찰">
+<meta name="apple-mobile-web-app-title" content="CS현황판">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -156,7 +156,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let ST = {}, stSha = null;
 const TOK = 'bidboard_token';
-const BUILD = '2026-12-22e';   // 페이지를 고칠 때마다 바꿈. 휴대폰에 옛 페이지가 남아 있으면 자동으로 새로 받음
+const BUILD = '2026-12-22f';   // 페이지를 고칠 때마다 바꿈. 휴대폰에 옛 페이지가 남아 있으면 자동으로 새로 받음
 async function selfUpdate(){
   try { const t = await (await fetch(location.pathname + '?_=' + Date.now(), { cache: 'no-store' })).text();
     const m = t.match(/const BUILD = '([^']+)'/);
