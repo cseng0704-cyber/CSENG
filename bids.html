@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#18191b" media="(prefers-color-scheme: dark)">
-<meta name="claude:search" content="특허공법 심의와 입찰 공고를 마감 순서로 모아 보는 보드입니다. 검토할 공고, 참가 검토, 참가 완료, 해당 없음, 선행 단계, 전체 기록 탭으로 나뉘고 공고를 누르면 요약과 검토의견, 원문 링크가 나옵니다. PC에서는 목록과 상세가 나란히, 휴대폰에서는 한 줄 목록과 전체 화면 상세로 보입니다.">
+<meta name="claude:search" content="특허공법 심의와 입찰 공고를 마감 순서로 모아 보는 보드입니다. 검토할 공고, 참가 검토, 참가 완료, 해당 없음, 전체 기록 탭으로 나뉘고 공고를 누르면 요약과 검토의견, 원문 링크가 나옵니다. PC에서는 목록과 상세가 나란히, 휴대폰에서는 한 줄 목록과 전체 화면 상세로 보입니다.">
 <script>
 const CONFIG = {
   TITLE: '(유)씨에스이엔지 심의·입찰 보드',
@@ -21,6 +21,7 @@ const CONFIG = {
   // 보드에서 옮긴 상태(참가 검토·참가 완료·제외)는 data/status.json 에 저장 (매일 수집이 덮어쓰지 않음)
   REPO: 'cseng0704-cyber/CSENG', BRANCH: 'main', STATUS_PATH: 'data/status.json',
   MAP_URL: './',          // 현장 지도로 돌아가는 주소
+  SHOW_UPSTREAM: false,   // 선행 단계(설계용역) 탭: 2026-12-22 숨김. 엑셀 '선행' 시트에는 계속 모음. 다시 보려면 true
   SOON_DAYS: 7,           // 마감 임박 기준(일)
   RECENT_DAYS: 21,        // 검토 탭에 마감 지난 공고를 남겨 둘 기간(일)
 };
@@ -203,7 +204,7 @@ function sets(){
       ['직접 옮긴 공고', D.bids.filter(b => !partOf(b) && stOf(b) && stOf(b)['상태'] === '제외').sort(byDl).reverse()],
       ['자동 판정 해당 없음', D.bids.filter(b => !partOf(b) && !stOf(b) && judge(b)[0] === '없음').sort((a,b) => String(b['공고일']||b['첫보고']||'').localeCompare(String(a['공고일']||a['첫보고']||'')))] ],
       empty: '해당 없음 공고가 없어요.' },
-    up: { label: '선행 단계', groups: [
+    up: !CONFIG.SHOW_UPSTREAM ? null : { label: '선행 단계', groups: [
       ['마감 전', D.upstream.filter(u => isOpen(u['마감일'])).sort(byDl)],
       ['지난 건', D.upstream.filter(u => !isOpen(u['마감일'])).sort(byDl).reverse()] ], empty: '선행 단계 공고가 없어요.', up: true },
     all: { label: '전체 기록', groups: [['수집된 모든 공고', D.bids.slice().sort((a,b) => String(b['공고일']||b['첫보고']||'').localeCompare(String(a['공고일']||a['첫보고']||'')))]], empty: '기록이 없어요.' },
@@ -223,7 +224,7 @@ function renderStats(){
 }
 
 function renderTabs(S){
-  $('#tabs').innerHTML = Object.entries(S).map(([k,v]) => { const n = v.groups.reduce((s,g) => s + g[1].length, 0);
+  $('#tabs').innerHTML = Object.entries(S).filter(([k,v]) => v).map(([k,v]) => { const n = v.groups.reduce((s,g) => s + g[1].length, 0);
     return '<button class="tab" role="tab" type="button" data-t="' + k + '" aria-selected="' + (k === tab) + '">' + esc(v.label) + '<i>' + n + '</i></button>'; }).join('');
 }
 
