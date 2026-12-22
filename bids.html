@@ -99,6 +99,9 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 dialog p{font-size:13.5px;line-height:1.6;margin:0 0 10px;color:var(--sub)}
 dialog input{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-size:16px;margin-bottom:12px}
 dialog .row{display:flex;gap:8px;justify-content:flex-end}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;background:var(--accent);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.2);max-width:calc(100% - 32px)}
+#toast.bad{background:var(--hit);color:#fff}
+.move .btns button:disabled{opacity:.5}
 .note{font-size:12px;color:var(--sub);padding:8px 14px;border-top:1px solid var(--line)}
 @media (max-width:860px){
   #app{grid-template-columns:1fr;grid-template-rows:auto auto 1fr}
@@ -271,35 +274,44 @@ function moveBox(o){
     + '</div><input id="mvmemo" type="text" maxlength="200" placeholder="메모 (선택, 예: 12/24 제안서 제출 예정)" value="' + esc(st ? st['메모'] || '' : '') + '">'
     + '<div class="msg" id="mvmsg">' + (st && st['날짜'] ? esc('최근 변경 ' + st['날짜']) : '') + '</div></div>';
 }
+function toast(t, bad){ let e = $('#toast'); if(!e){ e = document.createElement('div'); e.id = 'toast'; document.body.appendChild(e); }
+  e.textContent = t; e.className = bad ? 'bad' : ''; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => e.hidden = true, bad ? 6000 : 2500); }
 const api = (path, opt = {}) => fetch('https://api.github.com/repos/' + CONFIG.REPO + '/contents/' + path, { ...opt, cache: 'no-store',
   headers: { Accept: 'application/vnd.github+json', ...(localStorage.getItem(TOK) ? { Authorization: 'Bearer ' + localStorage.getItem(TOK) } : {}), ...(opt.headers || {}) } });
 const b64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
 const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g,'')), c => c.charCodeAt(0)));
 async function loadStatus(){
-  try { const r = await api(CONFIG.STATUS_PATH + '?ref=' + CONFIG.BRANCH);
+  try { const r = await api(CONFIG.STATUS_PATH + '?ref=' + CONFIG.BRANCH + '&_=' + Date.now());   // 깃허브 캐시(60초)를 피함
     if(r.ok){ const j = await r.json(); stSha = j.sha; ST = JSON.parse(unb64(j.content)); return; }
     if(r.status === 404){ stSha = null; ST = {}; return; } } catch(e){}
   try { const r = await fetch(CONFIG.STATUS_PATH + '?_=' + Date.now(), { cache: 'no-store' }); if(r.ok) ST = await r.json(); } catch(e){}
 }
-function askToken(){ return new Promise(res => { const d = $('#tokdlg'); $('#tokin').value = '';
+function askToken(){ const d0 = $('#tokdlg');
+  if(!d0.showModal){ const v = (prompt('깃허브 토큰을 붙여 넣으세요 (이 기기에만 저장)') || '').trim(); if(v) localStorage.setItem(TOK, v); return Promise.resolve(!!v); }
+  return new Promise(res => { const d = $('#tokdlg'); $('#tokin').value = '';
   d.onclose = () => { const v = $('#tokin').value.trim(); if(d.returnValue === 'ok' && v){ localStorage.setItem(TOK, v); res(true); } else res(false); }; d.showModal(); }); }
 async function move(k, v){
   const msg = t => { const m = $('#mvmsg'); if(m) m.textContent = t; };
   if(!localStorage.getItem(TOK) && !(await askToken())) { msg('저장하지 않았어요.'); return; }
   const memo = ($('#mvmemo') || {}).value || '', d = new Date(), day = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
-  msg('저장하는 중…');
-  for(let i = 0; i < 2; i++){
+  const before = ST, show = () => { renderStats(); renderList(); renderDetail(k, false); };
+  const opt = { ...ST }; if(v === '검토할 공고' && !D.participation.some(p => p['공고번호'] === k)) delete opt[k]; else opt[k] = { 상태: v, 날짜: day, 메모: memo.trim() };
+  ST = opt; show(); toast('"' + v + '"(으)로 옮기는 중…');   // 화면은 바로 바꾸고, 저장은 뒤에서
+  document.querySelectorAll('[data-mv]').forEach(b => b.disabled = true);
+  const fail = t => { ST = before; show(); msg(t); toast(t, true); };
+  for(let i = 0; i < 3; i++){
     await loadStatus();
     const next = { ...ST };
     if(v === '검토할 공고' && !D.participation.some(p => p['공고번호'] === k)) delete next[k];
     else next[k] = { 상태: v, 날짜: day, 메모: memo.trim() };
     const r = await api(CONFIG.STATUS_PATH, { method: 'PUT', body: JSON.stringify({ message: '보드 상태 변경: ' + v, branch: CONFIG.BRANCH,
       content: b64(JSON.stringify(next, null, 1)), ...(stSha ? { sha: stSha } : {}) }) });
-    if(r.ok){ ST = next; stSha = (await r.json()).content.sha; renderStats(); renderList(); renderDetail(k, false); msg('"' + v + '"(으)로 옮겼어요.'); return; }
-    if(r.status === 401 || r.status === 403 || r.status === 404){ localStorage.removeItem(TOK); msg('토큰이 맞지 않거나 저장 권한이 없어요. 다시 눌러 토큰을 넣어 주세요.'); return; }
+    if(r.ok){ ST = next; stSha = (await r.json()).content.sha; show(); msg('"' + v + '"(으)로 옮겼어요.'); toast('"' + v + '"(으)로 옮겼어요.'); return; }
+    if(r.status === 401 || r.status === 403 || r.status === 404){ localStorage.removeItem(TOK); return fail('토큰이 맞지 않거나 저장 권한이 없어요. 다시 눌러 토큰을 넣어 주세요.'); }
     if(r.status !== 409 && r.status !== 422) break;
+    await new Promise(z => setTimeout(z, 1500));
   }
-  msg('저장하지 못했어요. 잠시 뒤 다시 눌러 주세요.');
+  fail('저장하지 못했어요. 잠시 뒤 다시 눌러 주세요.');
 }
 const safe = u => /^https?:\/\//i.test(u) ? u : '#';
 
