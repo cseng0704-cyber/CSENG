@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#18191b" media="(prefers-color-scheme: dark)">
-<meta name="claude:search" content="특허공법 심의와 입찰 공고를 마감 순서로 모아 보는 보드입니다. 검토할 공고, 참가 검토, 참가 완료, 선행 단계, 전체 기록 탭으로 나뉘고 공고를 누르면 요약과 검토의견, 원문 링크가 나옵니다. PC에서는 목록과 상세가 나란히, 휴대폰에서는 한 줄 목록과 전체 화면 상세로 보입니다.">
+<meta name="claude:search" content="특허공법 심의와 입찰 공고를 마감 순서로 모아 보는 보드입니다. 검토할 공고, 참가 검토, 참가 완료, 해당 없음, 선행 단계, 전체 기록 탭으로 나뉘고 공고를 누르면 요약과 검토의견, 원문 링크가 나옵니다. PC에서는 목록과 상세가 나란히, 휴대폰에서는 한 줄 목록과 전체 화면 상세로 보입니다.">
 <script>
 const CONFIG = {
   TITLE: '(유)씨에스이엔지 심의·입찰 보드',
@@ -152,7 +152,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let ST = {}, stSha = null;
 const TOK = 'bidboard_token';
-const MOVES = [['검토할 공고','검토할 공고로'],['참가 검토','참가 검토'],['참가 완료','참가 완료'],['제외','검토 제외']];
+const MOVES = [['검토할 공고','검토할 공고로'],['참가 검토','참가 검토'],['참가 완료','참가 완료'],['제외','해당 없음으로']];
 let D = { bids: [], upstream: [], participation: [] }, tab = 'review', sel = null, q = '';
 
 $('#title').textContent = CONFIG.TITLE; document.title = CONFIG.TITLE; $('#tomap').href = CONFIG.MAP_URL;
@@ -163,7 +163,7 @@ function dday(s){ const d = dlDate(s); return d ? Math.round((d - today()) / 864
 function won(v){ const n = parseFloat(String(v||'').replace(/[^\d.]/g,'')); if(!n) return ''; return n >= 1e8 ? (n/1e8).toFixed(n >= 1e10 ? 0 : 1) + '억' : Math.round(n/1e4).toLocaleString() + '만'; }
 const stOf = b => ST[key(b)];
 function judge(b){ const p = partOf(b); if(p) return ['참가','참가 완료'];
-  const st = stOf(b); if(st && st['상태'] === '참가 검토') return ['참가검토','참가 검토']; if(st && st['상태'] === '제외') return ['제외','검토 제외'];
+  const st = stOf(b); if(st && st['상태'] === '참가 검토') return ['참가검토','참가 검토']; if(st && st['상태'] === '제외') return ['없음','해당 없음'];
   const j = b['판정'] || '미판정'; return j === '해당' ? ['해당','해당'] : /검토/.test(j) ? ['검토','검토 필요'] : j === '해당 없음' ? ['없음','해당 없음'] : ['미판정','미판정']; }
 function partOf(b){ const st = stOf(b);
   const f = D.participation.find(p => p['공고번호'] === b['공고번호']);
@@ -194,6 +194,10 @@ function sets(){
       ['마감 지남', D.bids.filter(b => judge(b)[0] === '참가검토' && !isOpen(b['마감일'])).sort(byDl).reverse()] ],
       empty: '참가를 검토 중인 공고가 없어요. 공고를 열고 "참가 검토"를 누르면 여기로 옮겨져요.' },
     part: { label: '참가 완료', groups: [['올해 참가', D.bids.filter(partOf).sort(byDl).reverse()]], empty: '참가한 공고가 없어요.' },
+    none: { label: '해당 없음', groups: [
+      ['직접 옮긴 공고', D.bids.filter(b => !partOf(b) && stOf(b) && stOf(b)['상태'] === '제외').sort(byDl).reverse()],
+      ['자동 판정 해당 없음', D.bids.filter(b => !partOf(b) && !stOf(b) && judge(b)[0] === '없음').sort((a,b) => String(b['공고일']||b['첫보고']||'').localeCompare(String(a['공고일']||a['첫보고']||'')))] ],
+      empty: '해당 없음 공고가 없어요.' },
     up: { label: '선행 단계', groups: [
       ['마감 전', D.upstream.filter(u => isOpen(u['마감일'])).sort(byDl)],
       ['지난 건', D.upstream.filter(u => !isOpen(u['마감일'])).sort(byDl).reverse()] ], empty: '선행 단계 공고가 없어요.', up: true },
@@ -234,7 +238,7 @@ function renderList(){
     }).join('');
   });
   $('#list').innerHTML = any ? html : '<div class="empty">' + esc(q ? '검색 결과가 없어요.' : T.empty) + '</div>';
-  $('#note').textContent = tab === 'all' ? '해당 없음 판정까지 모두 보여요. 검색으로 찾으세요.' : tab === 'up' ? '공법이 정해지기 전 설계용역·발주계획 단계예요.' : '';
+  $('#note').textContent = tab === 'all' ? '해당 없음 판정까지 모두 보여요. 검색으로 찾으세요.' : tab === 'up' ? '공법이 정해지기 전 설계용역 공고예요. 해당 없음이 아니라, 나중에 추진·수직구 공법이 들어갈 수 있는 사업을 미리 보는 목록이에요.' : tab === 'none' ? '자동 판정이 틀렸으면 공고를 열고 다시 옮기세요.' : '';
 }
 
 function field(k, v){ return v ? '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>' : ''; }
