@@ -156,6 +156,13 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let ST = {}, stSha = null;
 const TOK = 'bidboard_token';
+const BUILD = '2026-12-22d';   // 페이지를 고칠 때마다 바꿈. 휴대폰에 옛 페이지가 남아 있으면 자동으로 새로 받음
+async function selfUpdate(){
+  try { const t = await (await fetch(location.pathname + '?_=' + Date.now(), { cache: 'no-store' })).text();
+    const m = t.match(/const BUILD = '([^']+)'/);
+    if(m && m[1] !== BUILD && sessionStorage.getItem('bidboard_reload') !== m[1]){ sessionStorage.setItem('bidboard_reload', m[1]); location.replace(location.pathname + '?v=' + encodeURIComponent(m[1]) + location.hash); }
+  } catch(e){}
+}
 const MOVES = [['검토할 공고','검토할 공고로'],['참가 검토','참가 검토'],['참가 완료','참가 완료'],['제외','해당 없음으로']];
 let D = { bids: [], upstream: [], participation: [] }, tab = 'review', sel = null, q = '';
 
@@ -342,7 +349,9 @@ $('#list').addEventListener('click', e => { const b = e.target.closest('.item');
 $('#q').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); renderList(); });
 $('#detail').addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if(b && sel) move(sel, b.dataset.mv); });
 $('#closeD').addEventListener('click', () => $('#main').classList.remove('open'));
-$('#refresh').addEventListener('click', load);
+$('#refresh').addEventListener('click', () => { selfUpdate(); load(); });
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') selfUpdate(); });
+selfUpdate();
 addEventListener('keydown', e => { if(e.key === 'Escape') $('#main').classList.remove('open'); });
 addEventListener('claude:export', e => e.detail.setRows('#list', D.bids.map(b => ({ 판정: judge(b)[1], 마감일: b['마감일']||'', 발주기관: b['발주기관']||'', 공고명: b['공고명']||'', 검토의견: b['당사 검토의견']||'', 링크: b['링크']||'' }))));
 load();
