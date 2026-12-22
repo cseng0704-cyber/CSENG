@@ -12,12 +12,14 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#18191b" media="(prefers-color-scheme: dark)">
-<meta name="claude:search" content="특허공법 심의와 입찰 공고를 마감 순서로 모아 보는 보드입니다. 검토할 공고, 참가 완료, 선행 단계, 전체 기록 탭으로 나뉘고 공고를 누르면 요약과 검토의견, 원문 링크가 나옵니다. PC에서는 목록과 상세가 나란히, 휴대폰에서는 한 줄 목록과 전체 화면 상세로 보입니다.">
+<meta name="claude:search" content="특허공법 심의와 입찰 공고를 마감 순서로 모아 보는 보드입니다. 검토할 공고, 참가 검토, 참가 완료, 선행 단계, 전체 기록 탭으로 나뉘고 공고를 누르면 요약과 검토의견, 원문 링크가 나옵니다. PC에서는 목록과 상세가 나란히, 휴대폰에서는 한 줄 목록과 전체 화면 상세로 보입니다.">
 <script>
 const CONFIG = {
   TITLE: '(유)씨에스이엔지 심의·입찰 보드',
   // 데이터 주소: PC의 매일 수집이 끝나면 tools/publish_board.py 가 data/bids.json 을 갱신함
   DATA: ['data/bids.json'],
+  // 보드에서 옮긴 상태(참가 검토·참가 완료·제외)는 data/status.json 에 저장 (매일 수집이 덮어쓰지 않음)
+  REPO: 'cseng0704-cyber/CSENG', BRANCH: 'main', STATUS_PATH: 'data/status.json',
   MAP_URL: './',          // 현장 지도로 돌아가는 주소
   SOON_DAYS: 7,           // 마감 임박 기준(일)
   RECENT_DAYS: 21,        // 검토 탭에 마감 지난 공고를 남겨 둘 기간(일)
@@ -84,6 +86,19 @@ dl.f dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .links a{font-size:14px;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px 14px;text-decoration:none;background:var(--chip)}
 .links a.primary{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:600}
 #closeD{display:none}
+.move{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 16px;background:var(--panel)}
+.move b{font-size:13px;color:var(--sub);font-weight:600}
+.move .btns{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.move .btns button{border:1px solid var(--line);background:var(--chip);border-radius:999px;padding:7px 12px;font-size:13.5px;cursor:pointer;min-height:36px}
+.move .btns button[aria-pressed=true]{background:var(--part);border-color:var(--part);color:#fff;font-weight:600}
+.move input{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-size:16px}
+.move .msg{font-size:12.5px;color:var(--sub);margin-top:6px;min-height:1em}
+.bd.참가검토{background:#8E4EC6}.bd.제외{background:var(--none)}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);max-width:420px;width:calc(100% - 32px);padding:18px}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+dialog p{font-size:13.5px;line-height:1.6;margin:0 0 10px;color:var(--sub)}
+dialog input{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-size:16px;margin-bottom:12px}
+dialog .row{display:flex;gap:8px;justify-content:flex-end}
 .note{font-size:12px;color:var(--sub);padding:8px 14px;border-top:1px solid var(--line)}
 @media (max-width:860px){
   #app{grid-template-columns:1fr;grid-template-rows:auto auto 1fr}
@@ -123,12 +138,21 @@ dl.f dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
     <div id="list"></div>
     <div class="note" id="note"></div>
   </aside>
+  <dialog id="tokdlg"><form method="dialog">
+    <h3 style="margin:0 0 8px;font-size:16px">이 기기에서 상태 저장 켜기</h3>
+    <p>공고를 옮기면 저장소에 기록됩니다. 저장 권한이 있는 깃허브 토큰을 한 번만 붙여 넣으세요. 토큰은 이 기기의 브라우저에만 저장됩니다.</p>
+    <input id="tokin" type="password" autocomplete="off" placeholder="github_pat_…" aria-label="깃허브 토큰">
+    <div class="row"><button class="hbtn" value="cancel" type="submit">취소</button><button class="hbtn" value="ok" type="submit" style="background:var(--accent);color:var(--bg)">저장</button></div>
+  </form></dialog>
   <main id="main"><button class="hbtn" id="closeD" type="button">← 목록</button><div id="detail"></div></main>
 </div>
 <script>
 {
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let ST = {}, stSha = null;
+const TOK = 'bidboard_token';
+const MOVES = [['검토할 공고','검토할 공고로'],['참가 검토','참가 검토'],['참가 완료','참가 완료'],['제외','검토 제외']];
 let D = { bids: [], upstream: [], participation: [] }, tab = 'review', sel = null, q = '';
 
 $('#title').textContent = CONFIG.TITLE; document.title = CONFIG.TITLE; $('#tomap').href = CONFIG.MAP_URL;
@@ -137,9 +161,15 @@ const today = () => { const d = new Date(); d.setHours(0,0,0,0); return d; };
 function dlDate(s){ const m = String(s||'').match(/(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], m[2]-1, +m[3]) : null; }
 function dday(s){ const d = dlDate(s); return d ? Math.round((d - today()) / 864e5) : null; }
 function won(v){ const n = parseFloat(String(v||'').replace(/[^\d.]/g,'')); if(!n) return ''; return n >= 1e8 ? (n/1e8).toFixed(n >= 1e10 ? 0 : 1) + '억' : Math.round(n/1e4).toLocaleString() + '만'; }
+const stOf = b => ST[key(b)];
 function judge(b){ const p = partOf(b); if(p) return ['참가','참가 완료'];
+  const st = stOf(b); if(st && st['상태'] === '참가 검토') return ['참가검토','참가 검토']; if(st && st['상태'] === '제외') return ['제외','검토 제외'];
   const j = b['판정'] || '미판정'; return j === '해당' ? ['해당','해당'] : /검토/.test(j) ? ['검토','검토 필요'] : j === '해당 없음' ? ['없음','해당 없음'] : ['미판정','미판정']; }
-const partOf = b => D.participation.find(p => p['공고번호'] === b['공고번호']);
+function partOf(b){ const st = stOf(b);
+  const f = D.participation.find(p => p['공고번호'] === b['공고번호']);
+  if(st) return st['상태'] !== '참가 완료' ? null : f ? { ...f, 메모: st['메모'] || f['메모'] } : { 참가: st['날짜'] || '', 결과: st['결과'] || '진행중', 메모: st['메모'] || '' };
+  return f; }
+const isCand = b => !partOf(b) && ['해당','검토'].includes(judge(b)[0]);
 const key = b => b['공고번호'] || b['공고명'] || b['사업명'];
 
 function ddBox(s){
@@ -153,12 +183,16 @@ const recent = s => { const n = dday(s); return n != null && n >= -CONFIG.RECENT
 const byDl = (a,b) => String(a['마감일']||'9').localeCompare(String(b['마감일']||'9'));
 
 function sets(){
-  const cand = D.bids.filter(b => !partOf(b) && ['해당','검토'].includes(judge(b)[0]));
+  const cand = D.bids.filter(isCand);
   return {
     review: { label: '검토할 공고', groups: [
       ['마감 전', cand.filter(b => isOpen(b['마감일'])).sort(byDl)],
       ['최근 마감 (' + CONFIG.RECENT_DAYS + '일)', cand.filter(b => !isOpen(b['마감일']) && recent(b['마감일'])).sort(byDl).reverse()] ],
       empty: '마감 전인 해당·검토 공고가 없어요. 매일 아침 수집이 끝나면 새 공고가 여기에 올라와요.' },
+    pre: { label: '참가 검토', groups: [
+      ['마감 전', D.bids.filter(b => judge(b)[0] === '참가검토' && isOpen(b['마감일'])).sort(byDl)],
+      ['마감 지남', D.bids.filter(b => judge(b)[0] === '참가검토' && !isOpen(b['마감일'])).sort(byDl).reverse()] ],
+      empty: '참가를 검토 중인 공고가 없어요. 공고를 열고 "참가 검토"를 누르면 여기로 옮겨져요.' },
     part: { label: '참가 완료', groups: [['올해 참가', D.bids.filter(partOf).sort(byDl).reverse()]], empty: '참가한 공고가 없어요.' },
     up: { label: '선행 단계', groups: [
       ['마감 전', D.upstream.filter(u => isOpen(u['마감일'])).sort(byDl)],
@@ -168,12 +202,12 @@ function sets(){
 }
 
 function renderStats(){
-  const open = D.bids.filter(b => !partOf(b) && ['해당','검토'].includes(judge(b)[0]) && isOpen(b['마감일']));
-  const soon = D.bids.filter(b => ['해당','검토'].includes(judge(b)[0]) && !partOf(b)).filter(b => { const n = dday(b['마감일']); return n != null && n >= 0 && n <= CONFIG.SOON_DAYS; });
+  const open = D.bids.filter(b => isCand(b) && isOpen(b['마감일']));
+  const soon = D.bids.filter(b => isCand(b) || judge(b)[0] === '참가검토').filter(b => { const n = dday(b['마감일']); return n != null && n >= 0 && n <= CONFIG.SOON_DAYS; });
   const last = D.updated ? String(D.updated).slice(0,10) : '';
   const fresh = D.bids.filter(b => b['보고'] && last && b['첫보고'] === last.replace(/-/g,'')).length;
   const yr = String(today().getFullYear());
-  const parts = D.participation.filter(p => String(p['참가']||'').startsWith(yr)).length;
+  const parts = D.bids.map(partOf).filter(p => p && String(p['참가']||'').startsWith(yr)).length;
   const s = [['review', soon.length, '마감 임박 (D-' + CONFIG.SOON_DAYS + ')', soon.length ? 'alert' : ''], ['review', open.length, '검토할 공고', ''],
              ['all', fresh, '최근 수집 새 공고', ''], ['part', parts, yr + '년 참가', '']];
   $('#stats').innerHTML = s.map(([t,n,l,c]) => '<button class="st ' + c + '" type="button" data-t="' + t + '"><b>' + n + '</b><span>' + esc(l) + '</span></button>').join('');
@@ -217,6 +251,7 @@ function renderDetail(k, up){
     h = '<div class="top"><span class="bd ' + c + '">' + esc(l) + '</span>' + (o['관련도'] ? '<span class="bd 미판정">' + esc(o['관련도']) + '</span>' : '') + (o['구분'] ? '<span class="meta">' + esc(o['구분']) + '</span>' : '') + '</div>'
       + '<h2>' + esc(o['공고명']) + '</h2><div class="org">' + esc(o['발주기관']) + (o['마감일'] ? ' · 마감 ' + esc(o['마감일']) : '') + '</div>'
       + (p ? '<dl class="part"><dt>참가일</dt><dd>' + esc(p['참가']) + '</dd><dt>결과</dt><dd>' + esc(p['결과']) + '</dd>' + (p['메모'] ? '<dt>메모</dt><dd>' + esc(p['메모']) + '</dd>' : '') + '</dl>' : '')
+      + moveBox(o)
       + (op ? '<div class="op' + (c === '없음' ? ' n' : '') + '">' + esc(op) + '</div>' : '')
       + '<dl class="f">' + field('대상 공법·규모', o['대상공법·규모'] || o['심의대상·공종']) + field('사업 개요', o['사업개요'])
       + field('추정금액', o['추정금액'] || (o['추정금액(원)'] ? Number(o['추정금액(원)']).toLocaleString() + '원' : '')) + field('주요 일정', o['주요일정'])
@@ -225,6 +260,42 @@ function renderDetail(k, up){
   }
   $('#detail').innerHTML = h; $('#main').scrollTop = 0; $('#main').classList.add('open');
   document.querySelectorAll('.item').forEach(e => e.classList.toggle('sel', e.dataset.k === k));
+}
+function moveBox(o){
+  const st = stOf(o), cur = partOf(o) ? '참가 완료' : st ? st['상태'] : '검토할 공고';
+  return '<div class="move"><b>이 공고 옮기기</b><div class="btns">' + MOVES.map(([v,l]) => '<button type="button" data-mv="' + esc(v) + '" aria-pressed="' + (v === cur) + '">' + esc(l) + '</button>').join('')
+    + '</div><input id="mvmemo" type="text" maxlength="200" placeholder="메모 (선택, 예: 12/24 제안서 제출 예정)" value="' + esc(st ? st['메모'] || '' : '') + '">'
+    + '<div class="msg" id="mvmsg">' + (st && st['날짜'] ? esc('최근 변경 ' + st['날짜']) : '') + '</div></div>';
+}
+const api = (path, opt = {}) => fetch('https://api.github.com/repos/' + CONFIG.REPO + '/contents/' + path, { ...opt, cache: 'no-store',
+  headers: { Accept: 'application/vnd.github+json', ...(localStorage.getItem(TOK) ? { Authorization: 'Bearer ' + localStorage.getItem(TOK) } : {}), ...(opt.headers || {}) } });
+const b64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g,'')), c => c.charCodeAt(0)));
+async function loadStatus(){
+  try { const r = await api(CONFIG.STATUS_PATH + '?ref=' + CONFIG.BRANCH);
+    if(r.ok){ const j = await r.json(); stSha = j.sha; ST = JSON.parse(unb64(j.content)); return; }
+    if(r.status === 404){ stSha = null; ST = {}; return; } } catch(e){}
+  try { const r = await fetch(CONFIG.STATUS_PATH + '?_=' + Date.now(), { cache: 'no-store' }); if(r.ok) ST = await r.json(); } catch(e){}
+}
+function askToken(){ return new Promise(res => { const d = $('#tokdlg'); $('#tokin').value = '';
+  d.onclose = () => { const v = $('#tokin').value.trim(); if(d.returnValue === 'ok' && v){ localStorage.setItem(TOK, v); res(true); } else res(false); }; d.showModal(); }); }
+async function move(k, v){
+  const msg = t => { const m = $('#mvmsg'); if(m) m.textContent = t; };
+  if(!localStorage.getItem(TOK) && !(await askToken())) { msg('저장하지 않았어요.'); return; }
+  const memo = ($('#mvmemo') || {}).value || '', d = new Date(), day = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  msg('저장하는 중…');
+  for(let i = 0; i < 2; i++){
+    await loadStatus();
+    const next = { ...ST };
+    if(v === '검토할 공고' && !D.participation.some(p => p['공고번호'] === k)) delete next[k];
+    else next[k] = { 상태: v, 날짜: day, 메모: memo.trim() };
+    const r = await api(CONFIG.STATUS_PATH, { method: 'PUT', body: JSON.stringify({ message: '보드 상태 변경: ' + v, branch: CONFIG.BRANCH,
+      content: b64(JSON.stringify(next, null, 1)), ...(stSha ? { sha: stSha } : {}) }) });
+    if(r.ok){ ST = next; stSha = (await r.json()).content.sha; renderStats(); renderList(); renderDetail(k, false); msg('"' + v + '"(으)로 옮겼어요.'); return; }
+    if(r.status === 401 || r.status === 403 || r.status === 404){ localStorage.removeItem(TOK); msg('토큰이 맞지 않거나 저장 권한이 없어요. 다시 눌러 토큰을 넣어 주세요.'); return; }
+    if(r.status !== 409 && r.status !== 422) break;
+  }
+  msg('저장하지 못했어요. 잠시 뒤 다시 눌러 주세요.');
 }
 const safe = u => /^https?:\/\//i.test(u) ? u : '#';
 
@@ -240,7 +311,7 @@ async function load(){
   for(const u of CONFIG.DATA){
     try { const r = await fetch(u + (u.includes('?') ? '&' : '?') + '_=' + Date.now(), { cache: 'no-store' });
       if(!r.ok || !(r.headers.get('content-type')||'').includes('json')) continue;
-      D = await r.json(); D.participation = D.participation || []; D.upstream = D.upstream || [];
+      D = await r.json(); D.participation = D.participation || []; D.upstream = D.upstream || []; await loadStatus();
       $('#updated').textContent = '수집 ' + (D.updated || '-'); renderStats(); renderList(); pickFirst(); return;
     } catch(e){}
   }
@@ -251,6 +322,7 @@ $('#tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); 
 $('#stats').addEventListener('click', e => { const b = e.target.closest('.st'); if(b) setTab(b.dataset.t); });
 $('#list').addEventListener('click', e => { const b = e.target.closest('.item'); if(b) renderDetail(b.dataset.k, !!b.dataset.up); });
 $('#q').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); renderList(); });
+$('#detail').addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if(b && sel) move(sel, b.dataset.mv); });
 $('#closeD').addEventListener('click', () => $('#main').classList.remove('open'));
 $('#refresh').addEventListener('click', load);
 addEventListener('keydown', e => { if(e.key === 'Escape') $('#main').classList.remove('open'); });
