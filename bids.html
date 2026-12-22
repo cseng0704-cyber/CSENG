@@ -156,7 +156,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let ST = {}, stSha = null;
 const TOK = 'bidboard_token';
-const BUILD = '2026-12-22d';   // 페이지를 고칠 때마다 바꿈. 휴대폰에 옛 페이지가 남아 있으면 자동으로 새로 받음
+const BUILD = '2026-12-22e';   // 페이지를 고칠 때마다 바꿈. 휴대폰에 옛 페이지가 남아 있으면 자동으로 새로 받음
 async function selfUpdate(){
   try { const t = await (await fetch(location.pathname + '?_=' + Date.now(), { cache: 'no-store' })).text();
     const m = t.match(/const BUILD = '([^']+)'/);
@@ -219,7 +219,7 @@ function sets(){
 }
 
 function renderStats(){
-  const open = D.bids.filter(b => isCand(b) && isOpen(b['마감일']));
+  const open = sets().review.groups.flatMap(g => g[1]);   // 검토할 공고 탭과 같은 수 (직접 옮긴 공고 포함)
   const soon = D.bids.filter(b => isCand(b) || judge(b)[0] === '참가검토').filter(b => { const n = dday(b['마감일']); return n != null && n >= 0 && n <= CONFIG.SOON_DAYS; });
   const last = D.updated ? String(D.updated).slice(0,10) : '';
   const fresh = D.bids.filter(b => b['보고'] && last && b['첫보고'] === last.replace(/-/g,'')).length;
