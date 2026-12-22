@@ -167,6 +167,7 @@ function won(v){ const n = parseFloat(String(v||'').replace(/[^\d.]/g,'')); if(!
 const stOf = b => ST[key(b)];
 function judge(b){ const p = partOf(b); if(p) return ['참가','참가 완료'];
   const st = stOf(b); if(st && st['상태'] === '참가 검토') return ['참가검토','참가 검토']; if(st && st['상태'] === '제외') return ['없음','해당 없음'];
+  if(st && st['상태'] === '검토할 공고' && !['해당','검토 필요'].includes(b['판정'])) return ['검토','검토 필요'];   // 자동 판정이 해당 없음이어도 직접 옮기면 검토 대상
   const j = b['판정'] || '미판정'; return j === '해당' ? ['해당','해당'] : /검토/.test(j) ? ['검토','검토 필요'] : j === '해당 없음' ? ['없음','해당 없음'] : ['미판정','미판정']; }
 function partOf(b){ const st = stOf(b);
   const f = D.participation.find(p => p['공고번호'] === b['공고번호']);
@@ -190,7 +191,8 @@ function sets(){
   return {
     review: { label: '검토할 공고', groups: [
       ['마감 전', cand.filter(b => isOpen(b['마감일'])).sort(byDl)],
-      ['최근 마감 (' + CONFIG.RECENT_DAYS + '일)', cand.filter(b => !isOpen(b['마감일']) && recent(b['마감일'])).sort(byDl).reverse()] ],
+      ['최근 마감 (' + CONFIG.RECENT_DAYS + '일)', cand.filter(b => !isOpen(b['마감일']) && recent(b['마감일'])).sort(byDl).reverse()],
+      ['직접 옮긴 지난 공고', cand.filter(b => !isOpen(b['마감일']) && !recent(b['마감일']) && stOf(b) && stOf(b)['상태'] === '검토할 공고').sort(byDl).reverse()] ],
       empty: '마감 전인 해당·검토 공고가 없어요. 매일 아침 수집이 끝나면 새 공고가 여기에 올라와요.' },
     pre: { label: '참가 검토', groups: [
       ['마감 전', D.bids.filter(b => judge(b)[0] === '참가검토' && isOpen(b['마감일'])).sort(byDl)],
@@ -295,15 +297,14 @@ async function move(k, v){
   if(!localStorage.getItem(TOK) && !(await askToken())) { msg('저장하지 않았어요.'); return; }
   const memo = ($('#mvmemo') || {}).value || '', d = new Date(), day = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
   const before = ST, show = () => { renderStats(); renderList(); renderDetail(k, false); };
-  const opt = { ...ST }; if(v === '검토할 공고' && !D.participation.some(p => p['공고번호'] === k)) delete opt[k]; else opt[k] = { 상태: v, 날짜: day, 메모: memo.trim() };
+  const opt = { ...ST }; opt[k] = { 상태: v, 날짜: day, 메모: memo.trim() };
   ST = opt; show(); toast('"' + v + '"(으)로 옮기는 중…');   // 화면은 바로 바꾸고, 저장은 뒤에서
   document.querySelectorAll('[data-mv]').forEach(b => b.disabled = true);
   const fail = t => { ST = before; show(); msg(t); toast(t, true); };
   for(let i = 0; i < 3; i++){
     await loadStatus();
     const next = { ...ST };
-    if(v === '검토할 공고' && !D.participation.some(p => p['공고번호'] === k)) delete next[k];
-    else next[k] = { 상태: v, 날짜: day, 메모: memo.trim() };
+    next[k] = { 상태: v, 날짜: day, 메모: memo.trim() };   // 항상 기록 (자동 판정 해당 없음 공고를 검토로 되돌릴 때도)
     const r = await api(CONFIG.STATUS_PATH, { method: 'PUT', body: JSON.stringify({ message: '보드 상태 변경: ' + v, branch: CONFIG.BRANCH,
       content: b64(JSON.stringify(next, null, 1)), ...(stSha ? { sha: stSha } : {}) }) });
     if(r.ok){ ST = next; stSha = (await r.json()).content.sha; show(); msg('"' + v + '"(으)로 옮겼어요.'); toast('"' + v + '"(으)로 옮겼어요.'); return; }
