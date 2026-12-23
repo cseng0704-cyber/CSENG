@@ -3,6 +3,8 @@
 const LOG = { date: '날짜', no: '현장번호', name: '현장명', place: '작업장', kind: '공종', people: '인원', equip: '장비',
   work: '작업내용', day: '전일굴진(m)', total: '누계굴진(m)', pct: '공정률(%)', issue: '특이사항', state: '이슈상태', writer: '작성자', src: '출처' };
 
+const BI = { round: '회차', from: '시작일', to: '종료일', name: '현장명', no: '현장번호', state: '진행상태', len: '금회추진(m)', work: '작업내용', issue: '특이사항', istate: '이슈상태', writer: '보고자', src: '출처' };
+
 function parseCSV(text){
   const out = []; let row = [], f = '', q = false;
   text = (text || '').replace(/^﻿/, '');
@@ -52,6 +54,17 @@ function logsFor(idx, no, name){
   const b = idx.byName[keyName(name)] || [];
   return a.concat(b).sort((x,y) => y._date.localeCompare(x._date));
 }
+// 격주보고: 현장별로 모아 최근 회차부터. 같은 현장·회차가 여러 번 있으면 아래쪽(나중에 넣은) 행을 쓴다
+function biweeklyFor(text, no, name){
+  const seen = {};
+  toObjects(text).rows.forEach(r => {
+    const mine = (no && (r[BI.no]||'').trim() === String(no).trim()) || keyName(r[BI.name]) === keyName(name);
+    if(!mine || !normDate(r[BI.to])) return;
+    r._from = normDate(r[BI.from]); r._to = normDate(r[BI.to]);
+    seen[r[BI.round] || r._to] = r;
+  });
+  return Object.values(seen).sort((a,b) => b._to.localeCompare(a._to));
+}
 // 공정률: 일보의 '공정률(%)' 최신값 우선, 없으면 작업장별 최신 누계굴진 합 ÷ 총연장
 function progressOf(logs, totalLen){
   const p = logs.find(r => num(r[LOG.pct]) != null);
@@ -71,14 +84,15 @@ async function loadSheets(cfg){
     const r = await fetch(cfg.DATA_API || 'api/data', { cache: 'no-store' });
     if(r.ok && (r.headers.get('content-type')||'').includes('json')){
       const j = await r.json(); if(j.error) throw new Error(j.error);
-      return { sites: j.sites, logs: j.logs, via: 'api' };
+      return { sites: j.sites, logs: j.logs, biweekly: j.biweekly || '', via: 'api' };
     }
   } catch(e){ if(!cfg.SHEET_CSV_URL) throw e; }
   if(!cfg.SHEET_CSV_URL) throw new Error('데이터 주소가 설정되지 않음');
   const bust = u => u + (u.includes('?') ? '&' : '?') + '_=' + Date.now();
   const sites = await fetch(bust(cfg.SHEET_CSV_URL), { cache: 'no-store' }).then(r => { if(!r.ok) throw new Error(r.status); return r.text(); });
   const logs = cfg.LOGS_CSV_URL ? await fetch(bust(cfg.LOGS_CSV_URL), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').catch(() => '') : '';
-  return { sites, logs, via: 'csv' };
+  const biweekly = cfg.BIWEEKLY_CSV_URL ? await fetch(bust(cfg.BIWEEKLY_CSV_URL), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').catch(() => '') : '';
+  return { sites, logs, biweekly, via: 'csv' };
 }
-window.SiteData = { LOG, parseCSV, toObjects, normDate, num, isIssue, indexLogs, logsFor, progressOf, issuesOf, openIssues, loadSheets };
+window.SiteData = { LOG, BI, biweeklyFor, parseCSV, toObjects, normDate, num, isIssue, indexLogs, logsFor, progressOf, issuesOf, openIssues, loadSheets };
 })();

@@ -11,6 +11,7 @@ const CONFIG = {
   DATA_API: 'api/data',
   SHEET_CSV_URL: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSH1I_gDlHsccOsM_gzXwGx4zrbxvrwN9PYDuO2dwfzu8UDPoxa5t4F9KitJ1-gclpR_MXpEZ4nQjv2/pub?output=csv',
   LOGS_CSV_URL: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSH1I_gDlHsccOsM_gzXwGx4zrbxvrwN9PYDuO2dwfzu8UDPoxa5t4F9KitJ1-gclpR_MXpEZ4nQjv2/pub?gid=1439216769&single=true&output=csv',
+  BIWEEKLY_CSV_URL: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSH1I_gDlHsccOsM_gzXwGx4zrbxvrwN9PYDuO2dwfzu8UDPoxa5t4F9KitJ1-gclpR_MXpEZ4nQjv2/pub?gid=20261223&single=true&output=csv',
   NAME_COL: '현장명', STATUS_COL: '구분', NO_COL: '번호', TOTAL_LEN_COL: '총연장(m)',
   HIDE_COLS: ['위도', '경도', '주소정확도'],
   STATUS_COLOR: { '시공중':'#E5484D', '계약':'#F76B15', '협의중':'#D9A400', '설계중':'#0090FF', '준공':'#8B8D98' },
@@ -133,7 +134,22 @@ async function main(){
   }
   h += '</section>';
 
-  // 5. 일보
+  // 5. 격주보고
+  const bi = SiteData.biweeklyFor(got.biweekly || '', site[CONFIG.NO_COL] || '', name), B = SiteData.BI;
+  h += '<section class="card"><h3>격주보고 ('+bi.length+'회)</h3>';
+  if(!bi.length) h += '<div class="empty">아직 등록된 격주보고가 없습니다.</div>';
+  bi.forEach(r => {
+    const chips = [];
+    if(r[B.state]) chips.push('<span class="chip">'+esc(r[B.state])+'</span>');
+    if(r[B.len]) chips.push('<span class="chip m">금회 '+esc(r[B.len])+'m</span>');
+    if(r[B.writer]) chips.push('<span class="chip">'+esc(r[B.writer])+'</span>');
+    h += '<div class="day"><div class="ent"><div class="pl">'+esc(r[B.round])+'<small>'+esc(r._from.slice(5).replace('-','/'))+' ~ '+esc(r._to.slice(5).replace('-','/'))+'</small></div>'
+       + '<div><div>'+esc(r[B.work] || '')+'</div>'+(chips.length ? '<div class="chips">'+chips.join('')+'</div>' : '')
+       + (SiteData.isIssue(r[B.issue]) ? '<div class="is">⚠ '+esc(r[B.issue])+(r[B.istate] ? ' ('+esc(r[B.istate])+')' : '')+'</div>' : '')+'</div></div></div>';
+  });
+  h += '</section>';
+
+  // 6. 일보
   h += '<section class="card"><h3>공사 일보 ('+logs.length+'건)</h3>';
   if(!logs.length) h += '<div class="empty">아직 등록된 일보가 없습니다. 시트의 \'일보\' 탭에 현장번호 또는 현장명으로 입력하면 여기에 표시됩니다.</div>';
   const byDay = {};
