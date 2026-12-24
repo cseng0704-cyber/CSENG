@@ -22,9 +22,9 @@ const CONFIG = {
 @media (prefers-color-scheme: dark){ :root{ --bg:#111214; --panel:#18191b; --ink:#edeef0; --sub:#a0a4ab; --line:#2b2d31; --chip:#232529; } }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}
-header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
-header a{color:var(--ink);text-decoration:none;font-size:14px;border:1px solid var(--line);border-radius:8px;padding:5px 10px;background:var(--chip)}
-header .t{font-size:13px;color:var(--sub);margin-left:auto}
+header{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header>a{color:var(--ink);text-decoration:none;font-size:14px;border:1px solid var(--line);border-radius:8px;padding:5px 10px;background:var(--chip)}
+header .t{font-size:13px;color:var(--sub)}
 main{max-width:980px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:14px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
 .card h3{margin:0 0 12px;font-size:14px;color:var(--sub);font-weight:600}
@@ -70,7 +70,8 @@ h1{font-size:20px;margin:8px 0 12px;line-height:1.35;letter-spacing:-.3px}
 </style>
 </head>
 <body>
-<header><a href="./">← 지도</a><a id="inputlink" href="input.html">일보 입력</a><span class="t" id="upd"></span></header>
+<header><a href="./">← 지도</a><span class="t" id="upd"></span><nav id="menu"></nav></header>
+<script src="menu.js?v=20261224"></script>
 <main id="main"><div id="msg">불러오는 중…</div></main>
 <script>
 (function(){
@@ -91,7 +92,7 @@ async function main(){
   if(!site){ $('#msg').textContent = '현장을 찾지 못했습니다.'; return; }
   const name = site[CONFIG.NAME_COL], no = (site[CONFIG.NO_COL]||'').trim() || qNo;
   document.title = name + ' · 현장 상세';
-  $('#inputlink').href = 'input.html?name=' + encodeURIComponent(name);
+  $('#menu [data-page="input.html"]').href = 'input.html?name=' + encodeURIComponent(name);
   const logs = SiteData.logsFor(got.logs ? SiteData.indexLogs(got.logs) : null, site[CONFIG.NO_COL] || '', name);
   const color = CONFIG.STATUS_COLOR[(site[CONFIG.STATUS_COL]||'').trim()] || '#8B8D98';
   const pg = SiteData.progressOf(logs, site[CONFIG.TOTAL_LEN_COL]);

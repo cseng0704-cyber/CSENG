@@ -17,6 +17,7 @@ const INPUT = {
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;word-break:keep-all;overflow-wrap:anywhere;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;line-height:1.5}
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);font-size:15px}
 main{max-width:560px;margin:0 auto;padding:16px 16px 40px;display:flex;flex-direction:column;gap:14px}
 h1{font-size:20px;line-height:1.35;margin:4px 0 0;letter-spacing:-.3px;word-break:keep-all}
 .trial{font-size:13px;color:var(--sub);margin:0}
@@ -45,6 +46,8 @@ button.sub{background:var(--panel);color:var(--ink);border-color:var(--line);fon
 </style>
 </head>
 <body>
+<header><b>(유)씨에스이엔지</b><nav id="menu"></nav></header>
+<script src="menu.js?v=20261224"></script>
 <main>
   <div>
     <h1 id="siteName">현장 일보 입력</h1>

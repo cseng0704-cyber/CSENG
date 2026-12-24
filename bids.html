@@ -20,7 +20,6 @@ const CONFIG = {
   DATA: ['data/bids.json'],
   // 보드에서 옮긴 상태(참가 검토·참가 완료·제외)는 data/status.json 에 저장 (매일 수집이 덮어쓰지 않음)
   REPO: 'cseng0704-cyber/CSENG', BRANCH: 'main', STATUS_PATH: 'data/status.json',
-  MAP_URL: './',          // 현장 지도로 돌아가는 주소
   SHOW_UPSTREAM: false,   // 선행 단계(설계용역) 탭: 2026-12-22 숨김. 엑셀 '선행' 시트에는 계속 모음. 다시 보려면 true
   SOON_DAYS: 7,           // 마감 임박 기준(일)
   RECENT_DAYS: 21,        // 검토 탭에 마감 지난 공고를 남겨 둘 기간(일)
@@ -38,7 +37,6 @@ button{font:inherit;color:inherit}
 #app{display:grid;grid-template-columns:420px 1fr;grid-template-rows:auto auto 1fr;height:100%}
 header{grid-column:1/-1;display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
 header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:-.2px}
-header a.back{font-size:13px;color:var(--sub);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--chip)}
 #updated{font-size:12px;color:var(--sub)}
 .hbtn{border:1px solid var(--line);background:var(--chip);border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer;min-height:34px}
 #refresh{margin-left:auto}
@@ -110,7 +108,7 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end}
   header h1{font-size:15px;flex:1 1 100%}
   #refresh{margin-left:auto}
   #updated{display:none}
-  .hbtn,header a.back{padding:6px 8px;font-size:12.5px}
+  .hbtn{padding:6px 8px;font-size:12.5px}
   #stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   .st{padding:8px 12px;border-bottom:1px solid var(--line)}
   .st b{font-size:20px}
@@ -130,11 +128,12 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end}
 <div id="app">
   <header>
     <h1 id="title">심의·입찰 보드</h1>
-    <a class="back" id="tomap" href="./">← 현장 지도</a>
     <span id="updated">불러오는 중…</span>
+    <nav id="menu"></nav>
     <button class="hbtn" id="refresh" type="button">↻ 새로고침</button>
     <button class="hbtn" id="g2b" type="button" title="나라장터에서 판정 전 새 공고 후보만 바로 조회 (연결 후 사용)" disabled>나라장터 지금 확인</button>
   </header>
+  <script src="menu.js?v=20261224"></script>
   <div id="stats"></div>
   <aside>
     <div class="tabs" id="tabs" role="tablist"></div>
@@ -166,7 +165,7 @@ async function selfUpdate(){
 const MOVES = [['검토할 공고','검토할 공고로'],['참가 검토','참가 검토'],['참가 완료','참가 완료'],['제외','해당 없음으로']];
 let D = { bids: [], upstream: [], participation: [] }, tab = 'review', sel = null, q = '';
 
-$('#title').textContent = CONFIG.TITLE; document.title = CONFIG.TITLE; $('#tomap').href = CONFIG.MAP_URL;
+$('#title').textContent = CONFIG.TITLE; document.title = CONFIG.TITLE;
 
 const today = () => { const d = new Date(); d.setHours(0,0,0,0); return d; };
 function dlDate(s){ const m = String(s||'').match(/(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], m[2]-1, +m[3]) : null; }
