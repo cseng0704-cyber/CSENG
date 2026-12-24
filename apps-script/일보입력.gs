@@ -1,38 +1,69 @@
 /**
  * 현장 일보 입력 저장 (구글 시트 '현장지도_구글시트용'에 붙여 쓰는 Apps Script)
  *
- * - input.html 이 보낸 일보를 '일보_시험' 탭에 저장합니다. 실제 '일보' 탭은 읽기만 합니다.
- * - 현장 비밀번호는 이 코드나 시트에 적지 않고 '스크립트 속성'(PW_현장코드)에만 보관합니다.
- * - 처음 한 번 setup 을 실행하면 탭과 비밀번호가 만들어지고, 비밀번호는 실행 로그에 나옵니다.
+ * - input.html 이 보낸 일보를 저장합니다. 처음에는 '일보_시험' 탭에 저장하고,
+ *   시트 메뉴 '일보 입력 → 저장 위치 바꾸기'로 실제 '일보' 탭에 저장하게 바꿀 수 있습니다.
+ * - 현장 목록은 '현장위치' 탭의 시공중 현장과, 최근 60일 안에 일보가 있는 현장입니다.
+ * - 비밀번호는 모든 현장이 같이 쓰는 하나이며, 이 코드나 시트가 아닌 '스크립트 속성'에만 보관합니다.
+ *   시트 메뉴 '일보 입력 → 비밀번호 보기 / 바꾸기'에서 확인하고 바꿉니다.
  *
  * @OnlyCurrentDoc
  */
-const SAVE_TAB = '일보_시험';
+const SITE_TAB = '현장위치';
 const MAIN_TAB = '일보';
+const TEST_TAB = '일보_시험';
+const RECENT_DAYS = 60;
 const HEADERS = ['날짜', '현장번호', '현장명', '작업장', '공종', '인원', '장비', '작업내용', '전일굴진(m)', '누계굴진(m)',
   '공정률(%)', '특이사항', '이슈상태', '작성자', '출처'];
 
-const SITES = {
-  jeomdong: {
-    name: '점동지구 다목적농촌용수개발사업',
-    places: [
-      { name: '수로터널', kind: '추진', design: 730 },
-      { name: '점동야적장', kind: '자재운반' },
-    ],
-  },
-};
+const KINDS = ['추진', '추진(강관)', '추진(세미쉴드)', '가시설(흙막이)', '가시설 해체', '자재운반', '기타'];
 
-const MAX_FAILS = 20;          // 이 횟수만큼 틀리면
+const MAX_FAILS = 50;          // 이 횟수만큼 틀리면
 const FAIL_WINDOW_SEC = 600;   // 10분 동안 잠금
 
-/** 처음 한 번 실행: 저장 탭과 현장 비밀번호 만들기 */
+/** 처음 한 번 실행: 시험 탭과 비밀번호 만들기 */
 function setup() {
-  saveSheet_();
-  const props = PropertiesService.getScriptProperties();
-  Object.keys(SITES).forEach(function (code) {
-    if (!props.getProperty('PW_' + code)) props.setProperty('PW_' + code, randomPin_());
-    console.log(SITES[code].name + ' 비밀번호: ' + props.getProperty('PW_' + code));
-  });
+  tab_(TEST_TAB);
+  console.log('일보 입력 비밀번호: ' + password_());
+}
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('일보 입력')
+    .addItem('비밀번호 보기', 'showPassword')
+    .addItem('비밀번호 바꾸기', 'changePassword')
+    .addItem('저장 위치 바꾸기 (시험 ↔ 실제)', 'switchTab')
+    .addToUi();
+}
+function showPassword() {
+  SpreadsheetApp.getUi().alert('일보 입력 비밀번호: ' + password_());
+}
+function changePassword() {
+  const ui = SpreadsheetApp.getUi();
+  const a = ui.prompt('새 비밀번호를 적어 주세요. (6자 이상)', ui.ButtonSet.OK_CANCEL);
+  if (a.getSelectedButton() !== ui.Button.OK) return;
+  const pw = a.getResponseText().trim();
+  if (pw.length < 6) { ui.alert('6자 이상이어야 합니다. 바꾸지 않았습니다.'); return; }
+  props_().setProperty('PASSWORD', pw);
+  ui.alert('비밀번호를 바꿨습니다. 현장에 새 비밀번호를 알려 주세요.');
+}
+function switchTab() {
+  const ui = SpreadsheetApp.getUi(), next = isLive_() ? TEST_TAB : MAIN_TAB;
+  const a = ui.alert("지금은 '" + saveTab_() + "' 탭에 저장합니다. 앞으로 '" + next + "' 탭에 저장할까요?", ui.ButtonSet.YES_NO);
+  if (a !== ui.Button.YES) return;
+  props_().setProperty('LIVE', next === MAIN_TAB ? 'yes' : 'no');
+  ui.alert("이제 '" + next + "' 탭에 저장합니다.");
+}
+
+function props_() { return PropertiesService.getScriptProperties(); }
+function isLive_() { return props_().getProperty('LIVE') === 'yes'; }
+function saveTab_() { return isLive_() ? MAIN_TAB : TEST_TAB; }
+function password_() {
+  let pw = props_().getProperty('PASSWORD');
+  if (!pw) {
+    pw = props_().getProperty('PW_jeomdong') || randomPin_();   // 점동 시험판에서 쓰던 비밀번호를 이어서 사용
+    props_().setProperty('PASSWORD', pw);
+  }
+  return pw;
 }
 
 function doGet() {
@@ -42,13 +73,15 @@ function doGet() {
 function doPost(e) {
   try {
     const req = JSON.parse(e.postData.contents);
-    const site = Object.prototype.hasOwnProperty.call(SITES, req.site) ? SITES[req.site] : null;
-    if (!site) return json_({ ok: false, error: '등록되지 않은 현장입니다.' });
-    const denied = checkPassword_(req.site, req.password);
-    if (denied) return json_({ ok: false, code: 'auth', error: denied });
+    if (req.action === 'list') return json_({ ok: true, live: isLive_(), sites: siteNames_() });
 
-    if (req.action === 'login') return json_({ ok: true, name: site.name, places: site.places, logs: siteLogs_(site) });
-    if (req.action === 'save') return json_(save_(site, req.report || {}, req.overwrite === true));
+    const denied = checkPassword_(req.password);
+    if (denied) return json_({ ok: false, code: 'auth', error: denied });
+    const name = siteNames_().find(function (n) { return squash_(n) === squash_(req.site); });
+    if (!name) return json_({ ok: false, error: '등록되지 않은 현장입니다.' });
+
+    if (req.action === 'login') return json_(Object.assign({ ok: true, name: name, live: isLive_(), kinds: KINDS }, history_(name)));
+    if (req.action === 'save') return json_(save_(name, req.report || {}, req.overwrite === true));
     return json_({ ok: false, error: '알 수 없는 요청입니다.' });
   } catch (err) {
     console.error(err);
@@ -56,66 +89,83 @@ function doPost(e) {
   }
 }
 
-function checkPassword_(code, password) {
-  const cache = CacheService.getScriptCache(), key = 'fail_' + code;
-  const fails = Number(cache.get(key) || 0);
+function checkPassword_(password) {
+  const cache = CacheService.getScriptCache();
+  const fails = Number(cache.get('fails') || 0);
   if (fails >= MAX_FAILS) return '비밀번호를 여러 번 틀려 잠겼습니다. 10분 뒤 다시 시도해 주세요.';
-  const saved = PropertiesService.getScriptProperties().getProperty('PW_' + code);
-  if (!saved) return '비밀번호가 아직 설정되지 않았습니다.';
-  if (String(password || '').trim() === saved) return '';
-  cache.put(key, String(fails + 1), FAIL_WINDOW_SEC);
+  if (String(password || '').trim() === password_()) return '';
+  cache.put('fails', String(fails + 1), FAIL_WINDOW_SEC);
   return '비밀번호가 맞지 않습니다.';
 }
 
-function save_(site, r, overwrite) {
+/** 시공중이거나 최근에 일보가 올라온 현장 (현장위치 탭 순서대로) */
+function siteNames_() {
+  const since = new Date(Date.now() - RECENT_DAYS * 86400000).toISOString().slice(0, 10), recent = {};
+  rowsOf_(MAIN_TAB).forEach(function (r) { if (r.date >= since) recent[squash_(r['현장명'])] = true; });
+  return rowsOf_(SITE_TAB)
+    .filter(function (r) { return r['현장명'] && (r['구분'] === '시공중' || recent[squash_(r['현장명'])]); })
+    .map(function (r) { return r['현장명']; });
+}
+
+function save_(name, r, overwrite) {
   const date = String(r.date || '');
   if (!isDate_(date)) return { ok: false, error: '날짜를 확인해 주세요.' };
-  const place = site.places.find(function (p) { return p.name === r.place; });
-  if (!place) return { ok: false, error: '작업장을 골라 주세요.' };
+  const placeName = text_(r.place, 40);
+  if (!placeName) return { ok: false, error: '작업장을 적어 주세요.' };
+  const known = history_(name).places.find(function (p) { return squash_(p.name) === squash_(placeName); });
+  const place = known || { name: placeName, kind: KINDS.indexOf(r.kind) >= 0 ? r.kind : '' };
+  if (!known && !place.kind) return { ok: false, error: '공종을 골라 주세요.' };
   const work = text_(r.work, 1000);
   if (!work) return { ok: false, error: '작업내용을 적어 주세요.' };
   const people = number_(r.people, 0, 500), day = number_(r.day, 0, 200), total = number_(r.total, 0, 100000);
   if (people === false || day === false || total === false) return { ok: false, error: '숫자 칸을 확인해 주세요.' };
 
-  const pct = place.design && total !== '' ? Math.min(100, Math.round(total / place.design * 1000) / 10) : '';
-  const row = [date, '', cell_(site.name), cell_(place.name), cell_(place.kind), people, cell_(text_(r.equip, 300)), cell_(work),
+  // 공정률은 지금까지 일보에 공정률을 적어 온 작업장만 채운다 (나머지는 지도가 누계 ÷ 총연장으로 계산)
+  const pct = place.usesPct && place.design && total !== '' ? Math.min(100, Math.round(total / place.design * 1000) / 10) : '';
+  const row = [date, '', cell_(name), cell_(place.name), cell_(place.kind), people, cell_(text_(r.equip, 300)), cell_(work),
     day, total, pct, cell_(text_(r.issue, 500) || '없음'), '', '', '현장입력'];
 
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) return { ok: false, error: '다른 저장이 진행 중입니다. 다시 눌러 주세요.' };
   try {
-    const sheet = saveSheet_();
-    const at = findRow_(sheet, date, site.name, place.name);
-    if (at && !overwrite) return { ok: false, code: 'exists', error: date + ' ' + place.name + ' 일보가 이미 있습니다.' };
-    sheet.getRange(at || sheet.getLastRow() + 1, 1, 1, row.length).setValues([row]);
+    const sheet = tab_(saveTab_());
+    const same = readRows_(sheet).find(function (x) {
+      return x.date === date && squash_(x['현장명']) === squash_(name) && squash_(x['작업장']) === squash_(place.name);
+    });
+    if (same && !overwrite) return { ok: false, code: 'exists', error: date + ' ' + place.name + ' 일보가 이미 있습니다.' };
+    sheet.getRange(same ? same.row : sheet.getLastRow() + 1, 1, 1, row.length).setValues([row]);
     SpreadsheetApp.flush();
-    return { ok: true, updated: !!at, logs: siteLogs_(site) };
+    return Object.assign({ ok: true, updated: !!same }, history_(name));
   } finally {
     lock.releaseLock();
   }
 }
 
-/** 이 현장의 날짜·작업장·누계 (누계 자동 계산과 최근 기록 표시에 사용). 같은 날짜·작업장은 시험 탭을 우선 */
-function siteLogs_(site) {
+/** 이 현장의 최근 일보와 작업장 목록. 시험 중에는 시험 탭의 기록을 우선해서 함께 본다 */
+function history_(name) {
   const found = {};
-  [MAIN_TAB, SAVE_TAB].forEach(function (tab) {
-    readRows_(SpreadsheetApp.getActive().getSheetByName(tab)).forEach(function (r) {
-      if (squash_(r['현장명']) !== squash_(site.name) || !r.date) return;
-      found[r.date + '|' + r['작업장']] = {
-        date: r.date, place: r['작업장'], people: r['인원'], equip: r['장비'], work: r['작업내용'],
-        day: r['전일굴진(m)'], total: r['누계굴진(m)'], issue: r['특이사항'], test: tab === SAVE_TAB,
+  (isLive_() ? [MAIN_TAB] : [MAIN_TAB, TEST_TAB]).forEach(function (tab) {
+    rowsOf_(tab).forEach(function (r) {
+      if (!r.date || !r['작업장'] || squash_(r['현장명']) !== squash_(name)) return;
+      found[r.date + '|' + squash_(r['작업장'])] = {
+        date: r.date, place: r['작업장'], kind: r['공종'], people: r['인원'], equip: r['장비'], work: r['작업내용'],
+        day: r['전일굴진(m)'], total: r['누계굴진(m)'], pct: r['공정률(%)'], issue: r['특이사항'], test: tab === TEST_TAB,
       };
     });
   });
-  return Object.keys(found).map(function (k) { return found[k]; })
-    .sort(function (a, b) { return b.date.localeCompare(a.date); }).slice(0, 60);
-}
-
-function findRow_(sheet, date, name, place) {
-  const hit = readRows_(sheet).find(function (r) {
-    return r.date === date && squash_(r['현장명']) === squash_(name) && r['작업장'] === place;
+  const logs = Object.keys(found).map(function (k) { return found[k]; })
+    .sort(function (a, b) { return b.date.localeCompare(a.date); });
+  const places = [];
+  logs.forEach(function (l) {
+    if (l.place === '공통') return;
+    let p = places.find(function (x) { return squash_(x.name) === squash_(l.place); });
+    if (!p) places.push(p = { name: l.place, kind: l.kind, dig: /^추진/.test(l.kind), usesPct: false, design: null });
+    if (l.total !== '') p.dig = true;
+    if (l.pct !== '') p.usesPct = true;
+    const m = (l.place + ' ' + l.work).match(/설계\s*([\d.]+)\s*m/);
+    if (m && !p.design) p.design = Number(m[1]);
   });
-  return hit ? hit.row : 0;
+  return { places: places, logs: logs.slice(0, 100) };
 }
 
 function readRows_(sheet) {
@@ -129,11 +179,13 @@ function readRows_(sheet) {
   });
 }
 
-function saveSheet_() {
+function rowsOf_(tab) { return readRows_(SpreadsheetApp.getActive().getSheetByName(tab)); }
+
+function tab_(name) {
   const book = SpreadsheetApp.getActive();
-  let sheet = book.getSheetByName(SAVE_TAB);
+  let sheet = book.getSheetByName(name);
   if (!sheet) {
-    sheet = book.insertSheet(SAVE_TAB, book.getSheets().length);
+    sheet = book.insertSheet(name, book.getSheets().length);
     sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight('bold');
     sheet.setFrozenRows(1);
   }

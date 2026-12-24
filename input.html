@@ -9,7 +9,6 @@
 // 저장 주소: 시트에 붙인 Apps Script(apps-script/일보입력.gs)의 웹 앱 주소
 const INPUT = {
   API_URL: 'https://script.google.com/macros/s/AKfycbw4UZCZXhVUr4Hq6BXociAed-R5w7NmSzmBCQ4or-QQAITq8ntqY0Omu1ZieRbbNQU-5A/exec',
-  SITES: { jeomdong: '점동지구 다목적농촌용수개발사업' },
 };
 </script>
 <style>
@@ -49,23 +48,32 @@ button.sub{background:var(--panel);color:var(--ink);border-color:var(--line);fon
 <main>
   <div>
     <h1 id="siteName">현장 일보 입력</h1>
-    <p class="trial">시험판입니다. 저장한 내용은 아직 현장지도에 나오지 않습니다.</p>
+    <p class="trial" id="trial" hidden>시험판입니다. 저장한 내용은 아직 현장지도에 나오지 않습니다.</p>
   </div>
 
-  <form class="card" id="login" hidden>
+  <form class="card" id="login">
     <div>
-      <label for="pw">현장 비밀번호</label>
+      <label for="site">현장</label>
+      <select id="site" required disabled><option value="">현장 목록을 불러오는 중…</option></select>
+    </div>
+    <div>
+      <label for="pw">비밀번호</label>
       <input id="pw" type="password" autocomplete="current-password" required>
     </div>
-    <label class="check"><input type="checkbox" id="keep">이 휴대폰에서 비밀번호 기억하기</label>
-    <button id="loginBtn">일보 쓰기</button>
+    <label class="check"><input type="checkbox" id="keep" checked>이 휴대폰에서 비밀번호 기억하기</label>
+    <button id="loginBtn" disabled>일보 쓰기</button>
     <p class="msg err" id="loginMsg" role="alert" hidden></p>
   </form>
 
   <form class="card" id="form" hidden>
+    <button type="button" class="sub" id="change">다른 현장 고르기</button>
     <div class="two">
       <div><label for="date">날짜</label><input id="date" type="date" required></div>
       <div><label for="place">작업장</label><select id="place"></select></div>
+    </div>
+    <div class="two" id="newPlace" hidden>
+      <div><label for="placeName">새 작업장 이름</label><input id="placeName" maxlength="40"></div>
+      <div><label for="kind">공종</label><select id="kind"></select></div>
     </div>
     <div>
       <label for="people">총 인원 (명)</label>
@@ -105,10 +113,12 @@ button.sub{background:var(--panel);color:var(--ink);border-color:var(--line);fon
 <script>
 (function(){
 const $ = id => document.getElementById(id);
-const site = new URLSearchParams(location.search).get('site') || '';
-const known = Object.prototype.hasOwnProperty.call(INPUT.SITES, site);
-const store = 'ilbo_pw_' + site;
-let password = '', places = [], logs = [], totalTouched = false;
+const NEW = '__new__', KEEP_PW = 'ilbo_pw', KEEP_SITE = 'ilbo_site';
+const key = s => String(s || '').replace(/\s+/g, '');
+const wanted = new URLSearchParams(location.search).get('name') || '';   // 현장 상세에서 넘어오면 그 현장을 골라 둔다
+const memo = { get(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } },
+  set(k, v){ try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch(e){} } };
+let site = '', password = '', places = [], logs = [], totalTouched = false;
 
 function show(el, text, kind){ el.textContent = text; el.className = 'msg' + (kind ? ' ' + kind : ''); el.hidden = !text; }
 function today(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
@@ -124,22 +134,27 @@ async function call(body){
 }
 const NET = '저장 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.';
 
-function placeNow(){ return places.find(p => p.name === $('place').value) || {}; }
+function placeNow(){
+  if($('place').value === NEW) return { name: $('placeName').value.trim(), kind: $('kind').value, dig: /^추진/.test($('kind').value), isNew: true };
+  return places.find(p => p.name === $('place').value) || {};
+}
 function previous(){ return logs.find(l => l.place === $('place').value && l.date < $('date').value && num(l.total) != null); }
 function refresh(){
-  const p = placeNow(), prev = previous(), day = num($('day').value);
-  $('dig').hidden = !p.design;
-  $('day').disabled = $('total').disabled = !p.design;   // 숨은 칸이 저장을 막지 않게
+  const p = placeNow();
+  $('newPlace').hidden = !p.isNew; $('placeName').required = !!p.isNew;
+  const prev = previous(), day = num($('day').value);
+  $('dig').hidden = !p.dig;
+  $('day').disabled = $('total').disabled = !p.dig;   // 숨은 칸이 저장을 막지 않게
   const last = logs.find(l => l.place === $('place').value && l.date < $('date').value && l.equip);
   $('copyEquip').hidden = !last;
-  if(!p.design) return;
+  if(!p.dig) return;
   const expect = prev && day != null ? round(num(prev.total) + day) : null;
   if(!totalTouched) $('total').value = expect ?? '';
   const total = num($('total').value), hint = $('totalHint');
   hint.className = 'hint';
   if(expect != null && total != null && Math.abs(total - expect) > 0.05){
     hint.textContent = '지난 누계 ' + prev.total + 'm에 ' + day + 'm를 더하면 ' + expect + 'm입니다. 누계를 확인해 주세요.'; hint.classList.add('warn');
-  } else if(total != null && total > p.design){
+  } else if(total != null && p.design && total > p.design){
     hint.textContent = '누계가 설계 연장 ' + p.design + 'm보다 큽니다. 확인해 주세요.'; hint.classList.add('warn');
   } else hint.textContent = prev ? '지난 누계 ' + prev.total + 'm (' + prev.date.slice(5).replace('-','/') + ')에 더해 자동으로 계산합니다.' : '지난 누계가 없어 직접 적어야 합니다.';
 }
@@ -154,33 +169,59 @@ function drawRecent(){
   $('recent').hidden = !logs.length;
 }
 
+async function loadSites(){
+  try {
+    const r = await call({ action: 'list' });
+    if(!r.ok) throw new Error(r.error);
+    $('trial').hidden = r.live;
+    $('site').replaceChildren(new Option('현장을 골라 주세요', ''), ...r.sites.map(n => new Option(n, n)));
+    const pick = r.sites.find(n => key(n) === key(wanted)) || (!wanted && r.sites.find(n => n === memo.get(KEEP_SITE))) || '';
+    $('site').value = pick; $('site').disabled = $('loginBtn').disabled = false;
+    $('pw').value = memo.get(KEEP_PW);
+    if(pick && $('pw').value) login();
+    else if(wanted && !pick) show($('loginMsg'), '이 현장은 시공중 목록에 없습니다. 목록에서 현장을 골라 주세요.');
+  } catch(e){
+    $('site').replaceChildren(new Option('현장 목록을 불러오지 못했습니다', ''));
+    show($('loginMsg'), '현장 목록을 불러오지 못했습니다. 잠시 뒤 새로고침해 주세요.', 'err');
+  }
+}
+
 async function login(){
-  $('loginBtn').disabled = true; show($('loginMsg'), '');
+  site = $('site').value; password = $('pw').value.trim();
+  $('loginBtn').disabled = true; show($('loginMsg'), '불러오는 중…');
   try {
     const r = await call({ action: 'login' });
     if(!r.ok){
-      if(r.code === 'auth') try { localStorage.removeItem(store); } catch(e){}
+      if(r.code === 'auth') memo.set(KEEP_PW, '');
       return show($('loginMsg'), r.error, 'err');
     }
-    try { $('keep').checked ? localStorage.setItem(store, password) : localStorage.removeItem(store); } catch(e){}
-    places = r.places; logs = r.logs;
-    $('place').replaceChildren(...places.map(p => new Option(p.name, p.name)));
+    memo.set(KEEP_PW, $('keep').checked ? password : ''); memo.set(KEEP_SITE, site);
+    places = r.places; logs = r.logs; totalTouched = false;
+    $('trial').hidden = r.live; $('siteName').textContent = r.name;
+    $('kind').replaceChildren(...r.kinds.map(k => new Option(k, k)));
+    $('form').reset(); $('issueBox').hidden = true; $('issue').required = false; $('again').hidden = true; show($('formMsg'), '');
+    fillPlaces();
     $('date').value = $('date').max = today();
-    $('login').hidden = true; $('form').hidden = false;
+    show($('loginMsg'), ''); $('login').hidden = true; $('form').hidden = false;
     refresh(); drawRecent();
   } catch(e){ show($('loginMsg'), NET, 'err'); }
   finally { $('loginBtn').disabled = false; }
 }
+function fillPlaces(pick){
+  $('place').replaceChildren(...places.map(p => new Option(p.name, p.name)), new Option('새 작업장 추가', NEW));
+  if(pick) $('place').value = pick;
+}
 
 async function save(overwrite){
-  const dig = !!placeNow().design;
-  const report = { date: $('date').value, place: $('place').value, people: $('people').value, equip: $('equip').value, work: $('work').value,
+  const now = placeNow(), dig = !!now.dig;
+  const report = { date: $('date').value, place: now.name, kind: now.kind, people: $('people').value, equip: $('equip').value, work: $('work').value,
     day: dig ? $('day').value : '', total: dig ? $('total').value : '', issue: $('hasIssue').checked ? $('issue').value : '' };
   $('saveBtn').disabled = $('againYes').disabled = true; $('again').hidden = true; show($('formMsg'), '저장하는 중…');
   try {
     const r = await call({ action: 'save', report, overwrite });
     if(r.ok){
-      logs = r.logs;
+      logs = r.logs; places = r.places;
+      fillPlaces(places.some(p => p.name === report.place) ? report.place : ''); $('placeName').value = '';
       ['people','equip','work','day','total','issue'].forEach(k => $(k).value = '');
       $('hasIssue').checked = false; $('issueBox').hidden = true; $('issue').required = false; totalTouched = false;
       refresh(); drawRecent();
@@ -192,25 +233,21 @@ async function save(overwrite){
   finally { $('saveBtn').disabled = $('againYes').disabled = false; }
 }
 
-$('login').addEventListener('submit', e => { e.preventDefault(); password = $('pw').value.trim(); login(); });
+$('login').addEventListener('submit', e => { e.preventDefault(); login(); });
 $('form').addEventListener('submit', e => { e.preventDefault(); save(false); });
 $('againYes').addEventListener('click', () => save(true));
 $('againNo').addEventListener('click', () => { $('again').hidden = true; show($('formMsg'), '저장하지 않았습니다. 먼저 저장한 일보가 그대로 있습니다.'); });
 $('total').addEventListener('input', () => { totalTouched = $('total').value !== ''; refresh(); });
-['day','date','place'].forEach(k => $(k).addEventListener('input', () => { if(k !== 'day') totalTouched = false; refresh(); }));
+['day','date','place','kind'].forEach(k => $(k).addEventListener('input', () => { if(k !== 'day') totalTouched = false; refresh(); }));
 $('form').addEventListener('input', () => { $('again').hidden = true; });
 $('hasIssue').addEventListener('change', () => { $('issueBox').hidden = !$('hasIssue').checked; $('issue').required = $('hasIssue').checked; if($('hasIssue').checked) $('issue').focus(); });
 $('copyEquip').addEventListener('click', () => { $('equip').value = (logs.find(l => l.place === $('place').value && l.date < $('date').value && l.equip) || {}).equip || ''; });
 
-if(known) $('siteName').textContent = INPUT.SITES[site] + ' 일보';
-$('login').hidden = false;
-if(!known || !INPUT.API_URL){
-  $('pw').disabled = $('keep').disabled = $('loginBtn').disabled = true;
-  show($('loginMsg'), known ? '아직 저장 기능을 연결하기 전입니다. 연결되면 바로 쓸 수 있습니다.' : '현장 링크가 올바르지 않습니다. 받은 링크를 다시 눌러 주세요.', known ? '' : 'err');
-} else {
-  let saved = ''; try { saved = localStorage.getItem(store) || ''; } catch(e){}
-  if(saved){ $('pw').value = password = saved; $('keep').checked = true; login(); }
-}
+$('change').addEventListener('click', () => {
+  $('form').hidden = $('recent').hidden = true; $('login').hidden = false; $('siteName').textContent = '현장 일보 입력'; $('site').focus();
+});
+
+loadSites();
 })();
 </script>
 </body>
